@@ -3,7 +3,6 @@
 ![CI](https://github.com/MauriceCC04/trailtraining/actions/workflows/ci.yml/badge.svg)
 
 A local-first Python CLI that turns Strava, Garmin, and Intervals.icu data into auditable coaching artifacts: structured plans, deterministic evaluation, readiness forecasting, soft rubric-based review, iterative revision, and calendar export.
-A local-first Python CLI that turns Strava/Garmin training data into auditable coaching artifacts — structured plans, deterministic evaluation, and iterative revision.
 
 Most AI coaching tools are generic and unverifiable. `trailtraining` is an attempt to build something better: every output is grounded in local data, checked against explicit constraints, and revisable from its own evaluation report.
 
@@ -23,7 +22,6 @@ Strava / Garmin / Intervals.icu
   combine → combined_summary.json
           → combined_rollups.json
           → formatted_personal_data.json
-  combine → combined_rollups.json + formatted_personal_data.json
         │
         ▼
   deterministic forecast (readiness + overreach risk)
@@ -44,7 +42,6 @@ Strava / Garmin / Intervals.icu
         ├──► revised-plan.json / .txt
         ├──► revised-plan-comparison.json
         ├──► selected-plan.json / .txt
-        ├──► revised-plan-reeval.json
         ├──► revised-plan-reeval.json     ← delta score (with --auto-reeval)
         │
         ▼
@@ -120,21 +117,6 @@ This means the project supports both:
 
 ## Engineering decisions worth noting
 
-**Deterministic evaluation comes first.** `eval-coach` checks hard constraints such as ramp %, hard-day spacing, rest-day minimums, and citation coverage.
-
-**Soft evaluation is optional but structured.** With `--soft-eval`, a second model scores the plan using a rubric-driven schema: strengths, concerns, marker-level evidence, and suggested improvements.
-
-**Per-rubric batch evaluation.** The soft evaluator runs one LLM call per rubric group rather than one monolithic call across all markers. This reduces inter-marker anchoring bias and makes marker-level scoring easier to inspect.
-
-**Parallel batch execution.** Rubric batch calls run concurrently by default. Disable with `--no-parallel-batches` for debugging or tight rate limits.
-
-**Observation-before-score.** Each marker result requires an `observation` field before a score can be assigned. This makes scoring decisions more auditable.
-
-**Revision is a revise-and-select step.** `revise-plan` generates a revised candidate from the original plan plus its eval report, then records pairwise comparison metadata. The final saved artifact may preserve the original plan if the pairwise judge prefers it. The comparison metadata and companion artifacts are written separately so that outcome is inspectable.
-
-**Lifestyle constraints are separate from race goals.** Schedule and access constraints are stored separately from the primary goal. The coach sees both during generation, and the evaluator scores the plan against the best plan possible given those constraints.
-## Engineering decisions worth noting
-
 **Deterministic constraints before generation.** Ramp rate, hard-day spacing, and rest structure are enforced mathematically on the output — not left to the model's judgment. The model sees the constraints in its context; if it still violates them, guardrails correct in-place.
 
 **Two-stage evaluation.** `eval-coach` runs deterministic checks (ramp %, consecutive hard days, citation coverage). With `--soft-eval`, a second model acts as an independent judge using a rubric-driven schema — strengths, concerns, marker-level evidence. The soft evaluator should be a different model family than the generator to avoid shared blind spots.
@@ -147,7 +129,7 @@ This means the project supports both:
 
 **Observation-before-score.** Each marker result requires an `observation` field — a plain-language description of what the model sees in the plan — before it may assign a score. This makes scoring decisions auditable and catches lazy scoring where a model would anchor on a number without reading the plan.
 
-**Revision is part of the pipeline.** `revise-plan` takes the original plan and its eval report and produces a revised artifact. With `--auto-reeval`, the revised plan is immediately re-evaluated against the deterministic constraint engine, a `delta_score` is computed, and a warning is printed if the revision made things worse. Generate → critique → revise → re-check is the intended loop, not a nice-to-have.
+**Revision is a revise-and-select step.** `revise-plan` takes the original plan and its eval report and produces a revised candidate, then records pairwise comparison metadata. `revised-plan.json` is always the revised artifact; `selected-plan.json` stores whichever plan the pairwise judge preferred, which may be the original. With `--auto-reeval`, the revised plan is immediately re-evaluated against the deterministic constraint engine, a `delta_score` is computed, and a warning is printed if the revision made things worse. Generate → critique → revise → re-check is the intended loop, not a nice-to-have.
 
 **Inter-rater reliability measurement.** `--soft-eval-runs N` runs the soft evaluator N times with temperature > 0 and reports per-marker score variance. Markers with standard deviation above 0.5 on a 1–5 scale are flagged in the report — high variance signals a rubric definition that is too ambiguous to score consistently and may need tightening.
 
@@ -183,7 +165,7 @@ INTERVALS_ATHLETE_ID="0"
 
 OPENROUTER_API_KEY="sk-or-v1-..."
 TRAILTRAINING_LLM_MODEL="openai/gpt-4.1-mini"
-TRAILTRAINING_SOFT_EVAL_MODEL="anthropic/claude-haiku-4-5"
+TRAILTRAINING_SOFT_EVAL_MODEL="anthropic/claude-haiku-4.5"
 
 # Coaching preferences
 TRAILTRAINING_PRIMARY_GOAL="21k trail race, 1500m elevation on September 15 2026"
@@ -193,7 +175,6 @@ TRAILTRAINING_PLAN_DAYS="7"   # 7, 14, 21, or 28
 
 **`TRAILTRAINING_PRIMARY_GOAL`** accepts any free-form description of your target. If it contains a recognisable date (e.g. `July 30 2026`, `2026-09-12`, `in April`), the CLI automatically computes weeks-to-race and injects a recommended training phase (base / build / peak / taper) into every generated plan.
 
-**`TRAILTRAINING_LIFESTYLE_NOTES`** accepts schedule or access constraints that affect session placement. Keep this separate from the race goal: the goal describes *what* you're training for, the lifestyle notes describe *when and where* you can train.
 **`TRAILTRAINING_LIFESTYLE_NOTES`** accepts schedule or access constraints that affect session placement. These are stored in the plan artifact (`meta.lifestyle_notes`), injected into the generation prompt so the coach respects them, and passed to the soft evaluator so it doesn't penalize constrained choices. Keep this separate from your race goal — the goal describes *what* you're training for, the lifestyle notes describe *when and where* you can train.
 
 ---
@@ -203,14 +184,15 @@ TRAILTRAINING_PLAN_DAYS="7"   # 7, 14, 21, or 28
 The pipeline uses two models: one for generation (`TRAILTRAINING_LLM_MODEL`) and one for evaluation (`TRAILTRAINING_SOFT_EVAL_MODEL`). These should be different model families to avoid the evaluator sharing the generator's blind spots.
 
 As of March 2026:
+
 **Generation model** — must support structured JSON output via OpenRouter's Responses API. In practice, this means **OpenAI models only** (`openai/gpt-4.1-mini`, `openai/gpt-5.4`, etc.). Non-OpenAI models (Gemini, Claude, DeepSeek) fall back to unstructured text through OpenRouter and produce malformed schemas that require expensive repair passes — or fail entirely on 28-day plans.
 
 **Evaluation model** — less constrained because eval batch schemas are small and simple. Claude Haiku 4.5 (`anthropic/claude-haiku-4.5`) works reliably and is fast/cheap.
 
 **Recommended configurations:**
 
-| Config | Generator             | Evaluator | Cost/cycle | Notes |
-|---|-----------------------|---|-|---|
+| Config | Generator | Evaluator | Notes |
+|---|---|---|---|
 | **Reliable + cheap** | `openai/gpt-5.4-mini` | `anthropic/claude-haiku-4.5` | Best default. Structured output works on first call. |
 | **Highest quality** | `openai/gpt-5.4`      | `anthropic/claude-haiku-4.5` | Better plan quality, same eval. |
 | **Fast iteration** | `openai/gpt-5.4-mini` | `anthropic/claude-haiku-4.5` + `--skip-synthesis` | Skips narrative synthesis LLM call. |
@@ -280,17 +262,17 @@ Generated plans are expected to cite these signal IDs in structured fields and r
 ---
 
 ## 28-day plans
-### 28-day plan
 
 ```bash
 trailtraining --profile alice coach --prompt training-plan --plan-days 28
 # or set TRAILTRAINING_PLAN_DAYS=28 in your .env to make it the default
 ```
 
-Multi-week plans are split into phased weeks. Hard-day and rest-day constraints are enforced across rolling windows, not just single calendar weeks. `weekly_totals` reflects **week 1**, not the full 28-day sum, so ramp-rate validation remains meaningful.
-The plan is split into phased training weeks (build → build → peak → recovery). Hard-day and rest-day constraints are enforced per rolling 7-day window across all weeks. `weekly_totals` in the artifact reflects week 1 so ramp-rate validation remains accurate.
+The plan is split into phased training weeks (build → build → peak → recovery). Hard-day and rest-day constraints are enforced per rolling 7-day window across all weeks, not just single calendar weeks. `weekly_totals` reflects **week 1**, not the full 28-day sum, so ramp-rate validation remains meaningful.
 
-### Soft evaluation with inter-rater reliability
+---
+
+## Soft evaluation with inter-rater reliability
 
 ```bash
 # Single evaluation pass (default, parallel batches)
@@ -306,14 +288,11 @@ trailtraining --profile alice eval-coach --soft-eval --skip-synthesis
 trailtraining --profile alice eval-coach --soft-eval --no-parallel-batches
 ```
 
-With `--soft-eval-runs N`, the evaluator runs `N` independent passes and reports per-marker score variance. High variance means the rubric definition is ambiguous and probably needs tightening.
+With `--soft-eval-runs N`, the evaluator runs N independent passes with temperature > 0. The report includes per-marker score variance; any marker with std > 0.5 on a 1–5 scale is printed as a warning. High variance means the rubric definition is ambiguous — it is useful for calibrating rubrics during development or before deploying a new prompt to production.
 
 ---
 
 ## Revision and automatic re-evaluation
-With `--soft-eval-runs N`, the evaluator runs N independent passes with temperature > 0. The report includes per-marker score variance; any marker with std > 0.5 on a 1–5 scale is printed as a warning. High variance means the rubric definition is ambiguous — it is useful for calibrating rubrics during development or before deploying a new prompt to production.
-
-### Revision with automatic re-evaluation
 
 ```bash
 # Revise and immediately check whether the revision helped
@@ -322,7 +301,7 @@ trailtraining --profile alice revise-plan --auto-reeval
 
 `revise-plan` uses the original training plan plus its evaluation report to generate a revised candidate. It also writes comparison metadata so you can inspect whether the revised candidate or the original was preferred in pairwise judging.
 
-With `--auto-reeval`, a re-evaluation delta file is written with:
+With `--auto-reeval`, the revised plan is re-evaluated straight away against the deterministic constraint engine. A delta report is written to `revised-plan-reeval.json` with:
 
 * `original_score`
 * `revised_score`
@@ -330,12 +309,11 @@ With `--auto-reeval`, a re-evaluation delta file is written with:
 * remaining violations
 * grade / score metadata used by the current re-eval step
 
+If the delta is negative the CLI prints a warning so you know to inspect the report before accepting the revision.
+
 ---
 
-## Calendar export
-With `--auto-reeval`, the revised plan is re-evaluated straight away against the deterministic constraint engine. A delta report is written to `revised-plan-reeval.json` with `original_score`, `revised_score`, `delta_score`, and any remaining violations. If the delta is negative the CLI prints a warning so you know to inspect the report before accepting the revision.
-
-### Lifestyle constraints
+## Lifestyle constraints
 
 ```bash
 # Via .env (recommended)
@@ -348,7 +326,9 @@ trailtraining --profile alice coach --prompt training-plan \
 
 The `--lifestyle-notes` flag is available on `coach`, `eval-coach`, and `revise-plan`. The notes are recorded in the plan artifact at `meta.lifestyle_notes` and carried through the full pipeline. The soft evaluator uses them to avoid penalizing schedule-constrained choices — for example, it won't flag weekday road runs under `trail_specificity` or cycling sessions under `non_competing_focus` when those are forced by the athlete's schedule.
 
-### Calendar export
+---
+
+## Calendar export
 
 ```bash
 trailtraining --profile alice plan-to-ics            # reads the most recent plan, opens Calendar.app
@@ -374,10 +354,8 @@ trailtraining --profile alice plan-to-ics --start-hour 6 --output ~/Desktop/plan
 ├── revised-plan.json / .txt
 ├── revised-plan-comparison.json
 ├── selected-plan.json / .txt
-├── revised-plan-reeval.json
-├── training-plan.ics
-├── revised-plan-reeval.json               ← delta score (--auto-reeval only)
-├── training-plan.ics                      ← calendar export
+├── revised-plan-reeval.json           ← delta score (--auto-reeval only)
+├── training-plan.ics                  ← calendar export
 └── coach_brief_<recovery-status|meal-plan|session-review>.md
 ```
 
@@ -406,6 +384,10 @@ Two markers carry explicit **failure conditions** that trigger a score of 1 rega
 
 When `TRAILTRAINING_LIFESTYLE_NOTES` is set, the evaluator receives the constraints alongside the rubrics and adjusts scoring accordingly — road sessions forced by schedule constraints are not penalized under `trail_specificity`, and cycling sessions are not flagged under `non_competing_focus` when the schedule makes them the sensible weekday option.
 
+---
+
+## Development
+
 ```bash
 pytest -q
 mypy src/trailtraining
@@ -426,13 +408,9 @@ Python 3.9–3.12 · Pydantic v2 · OpenAI SDK (OpenRouter) · Flask (OAuth call
 * Base daily load is intentionally simple: `moving_time × intensity proxy`
 * ATL / CTL / TSB are only as good as that underlying daily load signal
 * Readiness/risk scoring still relies mainly on rolling-baseline heuristics rather than full Banister-style performance modeling
-* Generation with structured JSON output works best with OpenAI models via OpenRouter
+* Generation with structured JSON output requires OpenAI models via OpenRouter; non-OpenAI models lack reliable structured output support through the Responses API
 * Revision quality still depends on the quality of both the first-pass plan and the evaluation report
 * Not medical software — outputs should be reviewed with common sense
-- Requires user-managed credentials and local setup to run
-- Load modeling is intentionally simple (moving time × intensity proxy)
-- Generation with structured JSON output requires OpenAI models via OpenRouter; non-OpenAI models lack reliable structured output support through the Responses API
-- Not medical software — outputs should be reviewed with common sense
 
 ---
 
