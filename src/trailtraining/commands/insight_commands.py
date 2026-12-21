@@ -216,7 +216,8 @@ def _fetch_latest(verbose: bool) -> Optional[str]:
 
                 run_all.main(wellness_provider=provider)
     except TrailTrainingError as err:
-        return f"Couldn't fetch new data ({err.message}); using what's already saved."
+        text = f"Couldn't fetch new data ({err.message}); using what's already saved."
+        return text + (f"\n    {err.hint}" if err.hint else "")
     except Exception as err:  # network hiccups shouldn't block the brief
         return f"Couldn't fetch new data ({type(err).__name__}: {err}); using what's already saved."
     finally:

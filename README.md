@@ -152,7 +152,7 @@ This means the project supports both:
 
 ## Setup
 
-**Requirements:** Python 3.10+, a Strava API application, one wellness source (GarminDB or Intervals.icu). An OpenRouter API key is only needed for the AI coaching commands.
+**Requirements:** Python 3.10+, a Strava API application (since 30 June 2026 its owner needs a paid Strava subscription; up to 10 people can share one app, after upgrading it from single-player mode at strava.com/settings/api), one wellness source (GarminDB or Intervals.icu). An OpenRouter API key is only needed for the AI coaching commands.
 
 **Install once with [pipx](https://pipx.pypa.io)** so `trailtraining` works from any folder, without activating a virtual environment:
 

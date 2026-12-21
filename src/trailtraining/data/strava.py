@@ -97,7 +97,9 @@ def default_token_path() -> Path:
     return token_dir / "strava_token.json"
 
 
-def build_authorize_url(config: StravaOAuthConfig, state: Optional[str] = None) -> tuple[str, str]:
+def build_authorize_url(
+    config: StravaOAuthConfig, state: Optional[str] = None, *, always_ask: bool = False
+) -> tuple[str, str]:
     if state is None:
         state = secrets.token_urlsafe(24)
 
@@ -105,7 +107,7 @@ def build_authorize_url(config: StravaOAuthConfig, state: Optional[str] = None) 
         "client_id": config.client_id,
         "redirect_uri": config.redirect_uri,
         "response_type": "code",
-        "approval_prompt": "auto",
+        "approval_prompt": "force" if always_ask else "auto",
         "scope": config.scope,
         "state": state,
     }

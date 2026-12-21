@@ -61,14 +61,32 @@ def _request_with_retry(
 ) -> requests.Response:
     profile = os.getenv("TRAILTRAINING_PROFILE", "default")
     prefix = "trailtraining" if profile == "default" else f"trailtraining --profile {profile}"
-    return request_with_retry(
-        session,
-        method,
-        url,
-        service_name="Strava",
-        auth_hint=f"Your Strava sign-in has expired or was revoked. Run `{prefix} auth-strava --force`.",
-        **kwargs,
-    )
+    try:
+        return request_with_retry(
+            session,
+            method,
+            url,
+            service_name="Strava",
+            auth_hint="Your Strava sign-in has expired or was revoked. "
+            f"Run `{prefix} auth-strava --force`.",
+            **kwargs,
+        )
+    except ExternalServiceError as err:
+        raise _explain_refusal(err) from err
+
+
+def _explain_refusal(err: ExternalServiceError) -> ExternalServiceError:
+    """Signing in again doesn't help when Strava has switched off the API app itself."""
+    said = (err.hint or "").lower()
+    if "HTTP 403" in err.message and "application" in said and "inactive" in said:
+        return ExternalServiceError(
+            message="Strava has switched off the API app this profile uses",
+            hint="Since 30 June 2026 the owner of a Strava API app needs a paid Strava "
+            "subscription. Subscribe with that account, or use the STRAVA_CLIENT_ID and "
+            "STRAVA_CLIENT_SECRET of someone who has one (up to 10 people can share an app), "
+            "then sign in again with `auth-strava --force`.",
+        )
+    return err
 
 
 def _api_get(
@@ -140,7 +158,8 @@ def _interactive_authorize(
     open_browser: bool = True,
 ) -> dict[str, Any]:
     host, port, path = _redirect_listen_address(cfg.redirect_uri)
-    url, state = build_authorize_url(cfg)
+    # Always show Strava's page: it names the account, so the wrong person isn't connected.
+    url, state = build_authorize_url(cfg, always_ask=True)
 
     server = AuthCallbackServer(host, port, path, expected_state=state, service_name="Strava")
     server.start()
@@ -163,6 +182,11 @@ def _interactive_authorize(
 
     token = exchange_code_for_token(cfg, code)
     save_token(token, token_path)
+    athlete = token.get("athlete")
+    if isinstance(athlete, dict):
+        name = " ".join(str(athlete.get(k) or "") for k in ("firstname", "lastname")).strip()
+        if name:
+            print(f"Connected to {name}'s Strava account.")
     return token
 
 
