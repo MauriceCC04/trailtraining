@@ -154,6 +154,7 @@ def build_load_pattern(
         "hard_weeks_averaged": n,
         "hard_week_km": round(_mean([w["km"] for w in last]), 1),
         "hard_week_climb_m": round(_mean([w["climb_m"] for w in last])),
+        "typical_long_h": round(_mean([w["long_h"] for w in last]), 2),
         "longest_session_h": round(max(w["long_h"] for w in last), 2),
         "longest_session_climb_m": round(
             max(last, key=lambda w: float(w["long_h"]))["long_climb_m"]
@@ -264,6 +265,7 @@ def week_targets(
                 "climb_m": round(
                     float(pattern.get("hard_week_climb_m") or 0) * min(1.0, share**2), -1
                 ),
+                "long_h": round(float(pattern.get("typical_long_h") or 0) * min(1.0, share), 1),
             }
         )
     return out
@@ -305,12 +307,14 @@ def pattern_prompt_lines(
     lines.append("Weekly targets (replace any generic build / recovery-week advice):")
     lines += [
         f"- Week {t['week']} ({t['type']}): about {t['hours']:g} h, ~{t['km']} km, "
-        f"~{t['climb_m']:g} m climbing"
+        f"~{t['climb_m']:g} m climbing, long session ~{t['long_h']:g} h"
         for t in targets
     ]
     lines += [
         "Aim close to these unless readiness is fatigued, an injury is logged, or the event "
-        "phase calls for a taper; if you go more than 15% lower, say why in the rationale.",
+        "phase calls for a taper; if you go more than 15% lower, say why in the rationale. They "
+        "already allow for the easy weeks just before, so those (or a low last 7 days) aren't a "
+        "reason to go lower.",
         "Scale the long session and its climbing from the longest recent session above, not "
         "from the last 7 days alone. Respect the athlete's schedule constraints for where "
         "climbing can go.",

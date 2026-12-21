@@ -179,11 +179,13 @@ def load_deterministic_forecast(base_dir: Path) -> Optional[dict[str, Any]]:
     return None
 
 
-def build_deterministic_forecast(combined: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+def build_deterministic_forecast(
+    combined: list[dict[str, Any]], rollups: Optional[dict[str, Any]] = None
+) -> Optional[dict[str, Any]]:
     try:
         from trailtraining.forecast.forecast import compute_readiness_and_risk
 
-        forecast = compute_readiness_and_risk(combined)
+        forecast = compute_readiness_and_risk(combined, rollups=rollups)
     except (ImportError, AttributeError, TypeError, ValueError) as exc:
         log.warning("Deterministic forecast unavailable: %s", exc)
         return None
@@ -212,17 +214,42 @@ def persist_deterministic_forecast(base_dir: Path, payload: dict[str, Any]) -> P
     return forecast_path
 
 
+def _forecast_is_outdated(
+    base_dir: Path, forecast: dict[str, Any], combined: list[dict[str, Any]]
+) -> bool:
+    """True when training data was fetched (or moved to a new day) after the forecast."""
+    forecast_day = str((forecast.get("result") or {}).get("date") or "")[:10]
+    latest_day = str(combined[-1].get("date") or "")[:10] if combined else ""
+    if forecast_day and latest_day and forecast_day < latest_day:
+        return True
+    try:
+        return (base_dir / "combined_summary.json").stat().st_mtime > (
+            base_dir / "readiness_and_risk_forecast.json"
+        ).stat().st_mtime
+    except OSError:
+        return False
+
+
+def _load_rollups_for_forecast(base_dir: Path) -> Optional[dict[str, Any]]:
+    return _load_optional_rollups_artifact(base_dir / "combined_rollups.json")
+
+
 def get_or_create_deterministic_forecast(
     base_dir: Path,
     combined: list[dict[str, Any]],
 ) -> Optional[dict[str, Any]]:
     loaded = load_deterministic_forecast(base_dir)
-    if loaded is not None:
+    if loaded is not None and not _forecast_is_outdated(base_dir, loaded, combined):
         return loaded
 
-    payload = build_deterministic_forecast(combined)
+    # Same input as the `forecast` command: full history, not the coach's shorter window.
+    full = load_json(base_dir / "combined_summary.json", default=None)
+    payload = build_deterministic_forecast(
+        full if isinstance(full, list) and full else combined,
+        _load_rollups_for_forecast(base_dir),
+    )
     if payload is None:
-        return None
+        return loaded
 
     try:
         persist_deterministic_forecast(base_dir, payload)

@@ -395,7 +395,8 @@ def parse_goal_text(text: str, *, today: Optional[date] = None) -> Goal:
             distance, elevation = value / 1000.0, None
 
     m = re.search(
-        r"\b(?:sub|under|below|in|target)\s*(\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}(?:\.\d+)?\s*(?:h|hrs?|hours?))\b",
+        r"\b(?:sub|under|below|in|target|about|around|roughly)\s*(\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}(?:\.\d+)?\s*(?:h|hrs?|hours?))\b"
+        r"(?!\s*(?:/|per|a|each)\s*(?:week|wk|day))",
         low,
     )
     if m:
@@ -554,6 +555,9 @@ Rules:
 - Convert miles to km and feet to metres. A date without a year is the next occurrence; a
   month without a day sets approximate_date=true and uses the last day of that month.
 - tentative: true when the athlete isn't signed up yet or says the event or date isn't fixed.
+- target_time: any finish time the athlete mentions for the event, exact or rough ("about 3 hours",
+  "sub 3:30"). Hours per week are weekly_hours, never a target.
+- Don't ask about anything already answered, and don't write that something is missing or not set.
 - focus: what success means to the athlete in a few words ("finish comfortably", "sub 3:30",
   "get back into shape").
 - notes: constraints, injuries, equipment, schedule or preferences that matter for planning.

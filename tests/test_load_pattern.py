@@ -223,3 +223,44 @@ def test_tentative_goal() -> None:
     assert "(tentative)" in "\n".join(describe_goal(g, today=MONDAY))
     assert "date is tentative" in "\n".join(goal_brief_lines(GoalSet([g]), today=MONDAY))
     assert not parse_goal_text("21k trail race on July 15 2027", today=MONDAY).event.tentative
+
+
+def test_outdated_forecast_is_rebuilt(tmp_path) -> None:
+    import json
+    import os
+
+    from trailtraining.llm.coach_io import get_or_create_deterministic_forecast
+
+    summary = tmp_path / "combined_summary.json"
+    history = _history(ATHLETE)
+    summary.write_text(json.dumps(history))
+    first = get_or_create_deterministic_forecast(tmp_path, history)
+    assert first is not None and first["result"]["inputs"]["recovery_capability_key"] == "load_only"
+    saved = tmp_path / "readiness_and_risk_forecast.json"
+    os.utime(summary, (1000, 1000))
+    assert get_or_create_deterministic_forecast(tmp_path, history) == first  # still current
+
+    # New data arrives (sleep for the same days): the old result must not be reused.
+    last = date.fromisoformat(history[-1]["date"])
+    for i in range(30):
+        d = (last - timedelta(days=29 - i)).isoformat()
+        row = next((x for x in history if x["date"] == d), None)
+        if row is None:
+            row = {"date": d, "activities": []}
+            history.append(row)
+        row["sleep"] = {"sleepTimeSeconds": 30000 + i, "restingHeartRate": 50 + i % 2}
+    history.sort(key=lambda x: x["date"])
+    summary.write_text(json.dumps(history))
+    os.utime(saved, (1000, 1000))
+    second = get_or_create_deterministic_forecast(tmp_path, history[-10:])
+    assert second is not None
+    assert second["result"]["inputs"]["recovery_capability_key"] != "load_only"
+    assert json.loads(saved.read_text()) == second
+
+
+def test_rough_finish_time_is_a_target_but_weekly_hours_are_not() -> None:
+    from trailtraining.goal import parse_goal_text
+
+    g = parse_goal_text("21k trail race July 15 2027, about 3 hours, 8.5 h/week", today=MONDAY)
+    assert g.event.target_time == "about 3 hours" and g.weekly_hours == 8.5
+    assert parse_goal_text("marathon, about 8 h per week", today=MONDAY).event.target_time == ""
