@@ -7,6 +7,7 @@ from datetime import date
 from typing import Any, Optional
 
 from trailtraining.llm.windowing import extract_last7_hours, normalize_plan_days, rolling_windows
+from trailtraining.metrics.load_pattern import allowed_week_hours, extract_load_pattern
 from trailtraining.util.dates import _as_date
 
 
@@ -45,6 +46,7 @@ class EffectiveConstraintContext:
     recovery_capability_key: Optional[str]
     lifestyle_notes: str
     reasons: list[str]
+    allowed_basis: str = ""
 
 
 _REST_TEXT_OK_RE = re.compile(r"\b(rest|off|recovery day|no structured training)\b", re.I)
@@ -143,6 +145,10 @@ def _pct_increase(new: float, old: Optional[float]) -> Optional[float]:
     if old is None or old <= 0:
         return None
     return (new - old) / old * 100.0
+
+
+def _exceeds(hours: float, allowed: float) -> bool:
+    return hours > allowed + 0.01  # tolerate minute rounding
 
 
 def _default_penalty(severity: str) -> int:
@@ -304,6 +310,7 @@ def _extract_effective_constraints(
             for item in raw.get("reasons", [])
             if isinstance(item, str) and str(item).strip()
         ],
+        allowed_basis=str(raw.get("allowed_basis") or "").strip(),
     )
 
 
@@ -428,10 +435,11 @@ def derive_effective_constraints(
         reasons.append("lifestyle constraints apply")
 
     last7 = extract_last7_hours(rollups)
-    allowed_week1_hours = (
-        float(last7) * (1.0 + effective_max_ramp_pct / 100.0)
-        if isinstance(last7, (int, float)) and float(last7) > 0
-        else None
+    allowed_week1_hours, allowed_basis = allowed_week_hours(
+        last7_hours=last7,
+        pattern=extract_load_pattern(rollups),
+        ramp_pct=effective_max_ramp_pct,
+        restrict=readiness_status == "fatigued" or overreach_risk_level == "high",
     )
 
     return EffectiveConstraintContext(
@@ -445,6 +453,7 @@ def derive_effective_constraints(
         recovery_capability_key=recovery_capability_key,
         lifestyle_notes=lifestyle_notes.strip(),
         reasons=reasons,
+        allowed_basis=allowed_basis,
     )
 
 
@@ -697,14 +706,19 @@ def validate_training_plan(
 
     if isinstance(ramp_basis_hours, (int, float)) and isinstance(last7_hours, (int, float)):
         inc = _pct_increase(float(ramp_basis_hours), float(last7_hours))
-        if inc is not None and inc > cfg.max_ramp_pct:
+        allowed, basis = allowed_week_hours(
+            last7_hours=float(last7_hours),
+            pattern=extract_load_pattern(rollups),
+            ramp_pct=cfg.max_ramp_pct,
+        )
+        if inc is not None and allowed is not None and _exceeds(float(ramp_basis_hours), allowed):
             violations.append(
                 _v(
                     "MAX_RAMP_PCT",
                     "high",
                     "safety",
                     f"Planned first-7-day moving time ramps {inc:.1f}% vs last 7 days "
-                    f"(max {cfg.max_ramp_pct:.1f}%).",
+                    f"and is above the {allowed:.1f} h cap ({basis}).",
                     details={
                         "ramp_basis_hours": ramp_basis_hours,
                         "declared_planned_hours": declared_planned_hours,
@@ -900,9 +914,20 @@ def evaluate_training_plan_quality(
 
     if isinstance(ramp_basis_hours, (int, float)) and isinstance(last7_hours, (int, float)):
         inc = _pct_increase(float(ramp_basis_hours), float(last7_hours))
+        allowed, basis = allowed_week_hours(
+            last7_hours=float(last7_hours),
+            pattern=extract_load_pattern(rollups),
+            ramp_pct=effective_max_ramp_pct,
+            restrict=fx.get("readiness_status") == "fatigued"
+            or fx.get("overreach_risk_level") == "high",
+        )
+        if effective is not None and effective.allowed_basis and effective.allowed_week1_hours:
+            # The cap the plan was written under.
+            allowed, basis = effective.allowed_week1_hours, effective.allowed_basis
         if (
             inc is not None
-            and inc > effective_max_ramp_pct
+            and allowed is not None
+            and _exceeds(float(ramp_basis_hours), allowed)
             and effective_max_ramp_pct < cfg.max_ramp_pct
         ):
             reason_text = _forecast_reason_text(fx)
@@ -913,7 +938,7 @@ def evaluate_training_plan_quality(
                     sev,
                     "safety",
                     f"Planned first-7-day moving time ramps {inc:.1f}% vs last 7 days, "
-                    f"but limit is {effective_max_ramp_pct:.1f}% because {reason_text}.",
+                    f"but the limit is {allowed:.1f} h ({basis}) because {reason_text}.",
                     details={
                         "ramp_basis_hours": ramp_basis_hours,
                         "last7_hours": last7_hours,

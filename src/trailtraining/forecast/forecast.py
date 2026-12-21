@@ -218,6 +218,10 @@ class ForecastConfig:
 # ---------------------------------------------------------------------------
 
 
+# Weekly load is compared with rolling 7-day totals from the last 6 weeks.
+LOAD_BASELINE_DAYS = 42
+
+
 def _clamp(x: float, lo: float, hi: float) -> float:
     return lo if x < lo else hi if x > hi else x
 
@@ -551,7 +555,8 @@ def compute_readiness_and_risk(
             used_rollups_last7 = True
 
     # Prior rolling windows (exclude the current 7-day slice) form the baseline.
-    prior_roll7 = [float(x) for x in roll7[:-1] if x is not None]
+    # Recent weeks only: training from a year ago says nothing about what's normal now.
+    prior_roll7 = [float(x) for x in roll7[:-1] if x is not None][-LOAD_BASELINE_DAYS:]
     base7_mean = _mean(prior_roll7)
     base7_std = _std(prior_roll7)
     load_model = latest_atl_ctl_tsb(combined)
@@ -623,7 +628,7 @@ def compute_readiness_and_risk(
     if z_load is not None and z_load > 0:
         # Elevated load only penalises readiness; below-baseline load is neutral
         readiness -= cfg.load_readiness_weight * z_load
-        drivers_readiness.append("Recent 7d training load is above your rolling baseline")
+        drivers_readiness.append("Recent 7d training load is above your 6-week average")
 
     if z_sleep is not None:
         # More sleep → better readiness; less sleep → worse (bidirectional)

@@ -409,7 +409,7 @@ def build_eval_constraints_block(
     if ctx.allowed_week1_hours is not None:
         lines.append(
             f"- MAX_RAMP_PCT: planned_moving_time_hours MUST be <= {ctx.allowed_week1_hours:.2f}h "
-            f"(effective_max_ramp_pct={ctx.effective_max_ramp_pct:.1f}%)."
+            f"({ctx.allowed_basis or f'effective_max_ramp_pct={ctx.effective_max_ramp_pct:.1f}%'})."
         )
     else:
         lines.append(
@@ -565,12 +565,12 @@ def apply_eval_coach_guardrails(
         if ctx.allowed_week1_hours is not None:
             if isinstance(last7, (int, float)) and float(last7) > 0:
                 notes.append(
-                    f"Guardrails: enforced ramp rate (max_ramp_pct={ctx.effective_max_ramp_pct:.1f}%). "
+                    f"Guardrails: enforced ramp rate ({ctx.allowed_basis or f'max_ramp_pct={ctx.effective_max_ramp_pct:.1f}%'}). "
                     f"last7_hours={float(last7):.3f}, allowed_hours={ctx.allowed_week1_hours:.3f}, planned_hours={new_hours:.3f}."
                 )
             else:
                 notes.append(
-                    f"Guardrails: enforced ramp rate (max_ramp_pct={ctx.effective_max_ramp_pct:.1f}%). "
+                    f"Guardrails: enforced ramp rate ({ctx.allowed_basis or f'max_ramp_pct={ctx.effective_max_ramp_pct:.1f}%'}). "
                     f"allowed_hours={ctx.allowed_week1_hours:.3f}, planned_hours={new_hours:.3f}."
                 )
 

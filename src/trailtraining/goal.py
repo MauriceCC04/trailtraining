@@ -50,6 +50,7 @@ class Event:
     name: str = ""
     date: Optional[str] = None  # YYYY-MM-DD
     approximate_date: bool = False
+    tentative: bool = False  # not signed up yet / date may move
     distance_km: Optional[float] = None
     elevation_m: Optional[float] = None
     target_time: str = ""  # free text, e.g. "sub 3:30" or "under 6 h"
@@ -121,6 +122,7 @@ class Goal:
             details.append(f"{e.elevation_m:g} m climbing")
         line = self.title() + (f" - {', '.join(details)}" if details else "")
         if e.date:
+            line += " (tentative)" if e.tentative else ""
             line += (" around " if e.approximate_date else " on ") + e.date
         extras = []
         if self.focus and self.focus != self.title():
@@ -422,6 +424,14 @@ def parse_goal_text(text: str, *, today: Optional[date] = None) -> Goal:
         g.event.date = ctx["race_date"]
         g.event.approximate_date = bool(ctx.get("is_approximate"))
 
+    g.event.tentative = bool(
+        g.event.date
+        and re.search(
+            r"\btentative|\bmaybe\b|\bnot sure\b|\bsome(?:time|where) around\b"
+            r"|(?:not|haven'?t|havent)\s+(?:yet\s+)?signed up",
+            low,
+        )
+    )
     g.event.distance_km = distance
     g.event.elevation_m = elevation
     g.event.legs = legs
@@ -481,6 +491,7 @@ GOAL_SCHEMA: dict[str, Any] = {
                     "name",
                     "date",
                     "approximate_date",
+                    "tentative",
                     "distance_km",
                     "elevation_m",
                     "target_time",
@@ -492,6 +503,10 @@ GOAL_SCHEMA: dict[str, Any] = {
                     "name": {"type": "string"},
                     "date": {"type": ["string", "null"], "description": "YYYY-MM-DD"},
                     "approximate_date": {"type": "boolean"},
+                    "tentative": {
+                        "type": "boolean",
+                        "description": "Not signed up yet, or the date may move.",
+                    },
                     "distance_km": {"type": ["number", "null"]},
                     "elevation_m": {"type": ["number", "null"]},
                     "target_time": {"type": "string"},
@@ -538,6 +553,7 @@ Rules:
   when known; standard distances (sprint, olympic, 70.3, full) may be filled in.
 - Convert miles to km and feet to metres. A date without a year is the next occurrence; a
   month without a day sets approximate_date=true and uses the last day of that month.
+- tentative: true when the athlete isn't signed up yet or says the event or date isn't fixed.
 - focus: what success means to the athlete in a few words ("finish comfortably", "sub 3:30",
   "get back into shape").
 - notes: constraints, injuries, equipment, schedule or preferences that matter for planning.
@@ -711,6 +727,7 @@ def describe_goal(goal: Goal, *, today: Optional[date] = None) -> list[str]:
     if e.date:
         days = goal.days_to_event(today)
         when = f"{e.date}{' (approximate)' if e.approximate_date else ''}"
+        when += " (tentative)" if e.tentative else ""
         if days is not None:
             when += f" - in {days} days" if days >= 0 else " - already past"
         lines.append(f"    Date:    {when}")

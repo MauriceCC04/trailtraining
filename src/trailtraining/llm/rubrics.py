@@ -157,7 +157,8 @@ def _markers_for(
             "load_progression_logic",
             "Load progression logic",
             "The load and emphasis across the week feel plausible and coherent.",
-            "Planned week 1 volume is more than 15% above last 7 days without explicit "
+            "Planned week 1 volume is more than 15% above both the last 7 days and the athlete's "
+            "typical hard week (see Training pattern / effective_constraints) without explicit "
             "justification in the plan narrative.",
         ),
     ]

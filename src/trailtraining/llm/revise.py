@@ -13,7 +13,7 @@ from trailtraining.llm.constraints import _extract_effective_constraints
 from trailtraining.llm.defaults import DEFAULT_GENERATION_MODEL, DEFAULT_SOFT_EVAL_MODEL
 from trailtraining.llm.eval import _load_rollups_near
 from trailtraining.llm.guardrails import apply_eval_coach_guardrails
-from trailtraining.llm.presets import _multiweek_addendum
+from trailtraining.llm.presets import _WORKOUT_QUALITY, _multiweek_addendum
 from trailtraining.llm.rubrics import _normalize_style, default_primary_goal_for_style
 from trailtraining.llm.schemas import TRAINING_PLAN_SCHEMA, ensure_training_plan_shape
 from trailtraining.llm.shared import (
@@ -178,6 +178,7 @@ def _build_revise_prompt(
             "",
             *brief,
             sport_notes(style),
+            _WORKOUT_QUALITY,
             "",
             "## Non-negotiable rules",
             "- Return JSON only.",

@@ -8,12 +8,24 @@ from trailtraining import config
 from trailtraining.analysis.labels import annotate_labels
 from trailtraining.data.personal_profile import build_formatted_personal_profile
 from trailtraining.metrics.effort import annotate_combined
+from trailtraining.metrics.load_pattern import build_load_pattern
 from trailtraining.metrics.training_load import (
     activity_training_load_hours,
     latest_atl_ctl_tsb,
 )
 from trailtraining.util.dates import _as_date
 from trailtraining.util.state import load_json, save_json
+
+
+def _goal_families() -> list[str]:
+    """Sports of the profile's goals: other sports are labelled cross-training."""
+    from trailtraining.goal import active_goals
+
+    fams = active_goals().families()
+    # Running goals keep hiking as specific (and vice versa).
+    if "run" in fams and "hike" not in fams:
+        fams.append("hike")
+    return fams
 
 
 def _extract_sleep_date(entry: dict[str, Any]) -> Optional[str]:
@@ -262,6 +274,9 @@ def main() -> None:
             if load_model is not None:
                 rollups["load_model"] = load_model
             rollups["effort_model"] = effort_model
+            pattern = build_load_pattern(combined, today=date.today(), families=_goal_families())
+            if pattern is not None:
+                rollups["load_pattern"] = pattern
 
             save_json(out_rollups, rollups, compact=True)
             rollups_written = True
@@ -283,14 +298,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-
-def _goal_families() -> list[str]:
-    """Sports of the profile's goals: other sports are labelled cross-training."""
-    from trailtraining.goal import active_goals
-
-    fams = active_goals().families()
-    # Running goals keep hiking as specific (and vice versa).
-    if "run" in fams and "hike" not in fams:
-        fams.append("hike")
-    return fams

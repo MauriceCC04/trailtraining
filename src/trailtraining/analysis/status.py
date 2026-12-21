@@ -29,6 +29,7 @@ ACWR_HIGH = 1.5
 ACWR_LOW = 0.8
 MONOTONY_HIGH = 2.0
 RAMP_HIGH_PCT = 15.0
+RECOVERY_GAP_DAYS = 4
 EASY_SHARE_LOW = 0.70
 WEIGHT_DROP_PCT = 2.0
 
@@ -164,6 +165,28 @@ def form_label(ctl: Optional[float], tsb: Optional[float]) -> Optional[str]:
     return "very tired"
 
 
+def recovery_gap_message(combined: list[dict[str, Any]], as_of: date) -> Optional[str]:
+    """Say so when sleep / resting HR used to arrive and then stopped."""
+    last: Optional[date] = None
+    for day in combined:
+        sleep = day.get("sleep")
+        if not isinstance(sleep, dict):
+            continue
+        if any(
+            isinstance(sleep.get(k), (int, float)) and sleep[k] > 0
+            for k in ("sleepTimeSeconds", "restingHeartRate", "avgOvernightHrv")
+        ):
+            d = _as_date(day.get("date"))
+            last = d if d is not None and (last is None or d > last) else last
+    if last is None or (as_of - last).days <= RECOVERY_GAP_DAYS:
+        return None
+    return (
+        f"No sleep, resting HR or HRV since {last.isoformat()} ({(as_of - last).days} days), so "
+        "readiness is based on training only. Run `trailtraining fetch-intervals` (or "
+        "`fetch-garmin`) to see what arrives."
+    )
+
+
 def build_status_report(
     combined: list[dict[str, Any]],
     *,
@@ -291,14 +314,31 @@ def build_status_report(
         },
     }
 
+    from trailtraining.goal import goals_for
+    from trailtraining.metrics.load_pattern import build_load_pattern
+
+    families = set(goals_for(goal, today=calendar.today).families(calendar.today))
+    if "run" in families:
+        families.add("hike")
+    pattern = build_load_pattern(combined, today=calendar.today, families=families)
+    # Back to a normal hard week after an easy one isn't a spike.
+    hours_7 = current.get("hours_7d")
+    normal_week = (
+        pattern is not None
+        and isinstance(hours_7, (int, float))
+        and hours_7 <= 1.1 * float(pattern["hard_week_hours"])
+    )
+
     flags: list[dict[str, str]] = []
 
     def flag(level: str, code: str, message: str) -> None:
         flags.append({"level": level, "code": code, "message": message})
 
+    if gap := recovery_gap_message(combined, as_of):
+        flag("warn", "recovery_data_stopped", gap)
     if calendar.is_stale:
         flag("warn", "stale_data", calendar.stale_data_message() or "Data is out of date.")
-    if acwr is not None and acwr > ACWR_HIGH:
+    if acwr is not None and acwr > ACWR_HIGH and not normal_week:
         flag(
             "warn",
             "load_spike",
@@ -307,7 +347,7 @@ def build_status_report(
         )
     elif acwr is not None and acwr < ACWR_LOW and load_28 > 0:
         flag("info", "load_drop", f"Last 7 days' load is {acwr:.1f}x your 4-week average.")
-    if len(week_rows) >= 3:
+    if len(week_rows) >= 3 and not normal_week:
         ramps = [w.get("ramp_pct") for w in week_rows[-3:-1]]
         if all(isinstance(r, (int, float)) and r > RAMP_HIGH_PCT for r in ramps):
             flag(
@@ -362,6 +402,7 @@ def build_status_report(
         "unit": "effort-hours (1.0 = one hour of easy aerobic effort)",
         "current": current,
         "weeks": week_rows,
+        "pattern": pattern,
         "flags": flags,
         "adherence": build_adherence(plan, combined),
         "race": build_race_readiness(goal, combined, today=calendar.today),

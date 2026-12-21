@@ -1,0 +1,225 @@
+"""Hard-week cap, cycle detection, wellness fetch range, recovery-gap warning, tentative goals."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+import pytest
+from trailtraining.llm.constraints import (
+    constraint_config_from_env,
+    derive_effective_constraints,
+    validate_training_plan,
+)
+from trailtraining.metrics.load_pattern import (
+    allowed_week_hours,
+    build_load_pattern,
+    extract_load_pattern,
+    parse_cycle,
+    pattern_prompt_lines,
+    week_targets,
+)
+
+MONDAY = date(2026, 12, 21)
+ATHLETE = [8.2, 7.9, 8.5, 4.5, 8.6, 7.8, 8.1, 3.4, 9.0, 8.4, 2.9, 4.3]
+
+
+def _history(hours: list[float], *, today: date = MONDAY) -> list[dict[str, Any]]:
+    """One 2/5 + 3/5 split of each week's hours, ending the week before ``today``."""
+    out = []
+    first = today - timedelta(days=7 * len(hours))
+    for i, h in enumerate(hours):
+        for offset, share in ((1, 0.4), (5, 0.6)):
+            d = first + timedelta(days=7 * i + offset)
+            acts = [
+                {
+                    "sport_type": "Run",
+                    "moving_time": h * share * 3600,
+                    "distance": h * share * 9000,
+                    "total_elevation_gain": h * share * 150,
+                }
+            ]
+            out.append({"date": d.isoformat(), "sleep": None, "activities": acts if h else []})
+    return out
+
+
+def _pattern(hours: list[float], **kw: Any) -> dict[str, Any]:
+    p = build_load_pattern(_history(hours), today=MONDAY, **kw)
+    assert p is not None
+    return p
+
+
+def test_pattern_from_a_three_to_one_cycle() -> None:
+    p = _pattern(ATHLETE)
+    assert p["hard_week_hours"] == pytest.approx(8.5, abs=0.05)
+    assert p["easy_weeks_in_a_row"] == 2
+    assert p["cycle"] == "3:1" and p["cycle_source"] == "detected"
+    assert [w["type"] for w in p["weeks"]].count("easy") == 4
+    allowed, basis = allowed_week_hours(last7_hours=4.3, pattern=p, ramp_pct=5)
+    assert allowed == pytest.approx(7.65, abs=0.05) and "2 easy weeks" in basis
+
+
+def test_old_peak_and_single_big_week_are_limited() -> None:
+    declining = _pattern([12, 12, 12, 9, 9, 9, 9, 9, 9])
+    assert declining["hard_week_hours"] == pytest.approx(9 * 1.15, abs=0.01)
+    spike = _pattern([4, 4, 4, 4, 4, 4, 12])
+    assert spike["hard_week_hours"] < 4.5
+
+
+def test_not_enough_history_uses_last_seven_days() -> None:
+    assert build_load_pattern([], today=MONDAY) is None
+    assert build_load_pattern(_history([5, 5, 5]), today=MONDAY) is None
+    assert allowed_week_hours(last7_hours=4.0, pattern=None, ramp_pct=10)[0] == pytest.approx(4.4)
+    assert allowed_week_hours(last7_hours=None, pattern=None, ramp_pct=10) == (None, "")
+
+
+def test_running_week_is_not_counted() -> None:
+    history = _history([5, 5, 5, 5, 5])
+    history.append(
+        {
+            "date": MONDAY.isoformat(),
+            "activities": [{"sport_type": "Run", "moving_time": 1800, "distance": 5000}, "junk"],
+        }
+    )
+    p = build_load_pattern(history, today=MONDAY + timedelta(days=1))
+    assert p is not None and p["easy_weeks_in_a_row"] == 0 and len(p["weeks"]) == 5
+
+
+@pytest.mark.parametrize(("easy", "factor"), [(0, 1.1), (1, 1.0), (2, 0.9), (3, 0.75), (4, 0.6)])
+def test_cap_steps_down_with_easy_weeks(easy: int, factor: float) -> None:
+    pattern = {"hard_week_hours": 10.0, "easy_weeks_in_a_row": easy}
+    allowed, _ = allowed_week_hours(last7_hours=2.0, pattern=pattern, ramp_pct=10)
+    assert allowed == pytest.approx(10 * factor)
+
+
+def test_long_break_fatigue_and_injury_stay_cautious() -> None:
+    pattern = {"hard_week_hours": 10.0, "easy_weeks_in_a_row": 5}
+    assert allowed_week_hours(last7_hours=2.0, pattern=pattern, ramp_pct=10)[0] == pytest.approx(
+        2.2
+    )
+    assert pattern_prompt_lines({"load_pattern": pattern}, allowed_hours=2.2, plan_days=7) == []
+    pattern["easy_weeks_in_a_row"] = 1
+    strict, _ = allowed_week_hours(last7_hours=4.0, pattern=pattern, ramp_pct=10, restrict=True)
+    assert strict == pytest.approx(4.4)
+    injured = {**pattern, "recent_injury": True}
+    assert allowed_week_hours(last7_hours=4.0, pattern=injured, ramp_pct=10)[0] == pytest.approx(
+        4.4
+    )
+    history = _history(ATHLETE)
+    history[-1]["sleep"] = {"injury": 3}
+    p = build_load_pattern(history, today=MONDAY)
+    assert p is not None and p["recent_injury"] is True
+
+
+def test_cycle_setting_and_week_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert (
+        parse_cycle("3:1") == (3, 1) and parse_cycle("often") is None and parse_cycle(None) is None
+    )
+    p = _pattern(ATHLETE)
+    t = week_targets(p, allowed_hours=7.65, weeks=4, budget_hours=8)
+    assert [w["type"] for w in t] == ["hard", "hard", "hard", "easy"]
+    assert t[0]["hours"] <= 7.7 and max(w["hours"] for w in t) <= 8 and t[3]["hours"] < 5
+    monkeypatch.setenv("TRAILTRAINING_TRAINING_CYCLE", "2:1")
+    p2 = _pattern(ATHLETE)
+    assert p2["cycle"] == "2:1" and p2["cycle_source"] == "setting"
+    assert [w["type"] for w in week_targets(p2, allowed_hours=None, weeks=3)] == [
+        "hard",
+        "hard",
+        "easy",
+    ]
+    after_two_hard = _pattern([*ATHLETE[:10]])
+    assert week_targets(after_two_hard, allowed_hours=9, weeks=1)[0]["type"] == "easy"
+
+
+def test_constraints_and_prompt_use_the_pattern() -> None:
+    rollups: dict[str, Any] = {
+        "windows": {"7": {"activities": {"total_moving_time_hours": 4.3}}},
+        "load_pattern": _pattern(ATHLETE),
+    }
+    ctx = derive_effective_constraints(
+        det_forecast=None, rollups=rollups, cfg=constraint_config_from_env()
+    )
+    assert ctx.allowed_week1_hours == pytest.approx(7.65, abs=0.05)
+    assert "typical hard week" in ctx.allowed_basis
+    text = "\n".join(
+        pattern_prompt_lines(rollups, allowed_hours=ctx.allowed_week1_hours, plan_days=28)
+    )
+    assert "Week 4 (easy)" in text and "don't anchor the plan to it" in text
+    assert extract_load_pattern({"load_pattern": {}}) is None
+
+    def codes(hours_per_day: float) -> set[str]:
+        days = [
+            {
+                "date": (MONDAY + timedelta(days=i)).isoformat(),
+                "session_type": "easy",
+                "is_rest_day": False,
+                "is_hard_day": False,
+                "duration_minutes": int(hours_per_day * 60),
+            }
+            for i in range(6)
+        ]
+        plan = {"meta": {}, "plan": {"days": days, "weekly_totals": {}}}
+        found = validate_training_plan(plan, rollups, constraint_config_from_env())
+        return {v["code"] for v in found}
+
+    assert "MAX_RAMP_PCT" not in codes(1.2)  # 7.2 h: fine after easy weeks
+    assert "MAX_RAMP_PCT" in codes(1.6)  # 9.6 h: above the cap
+
+
+def test_wellness_fetch_covers_recent_days(monkeypatch: pytest.MonkeyPatch, caplog) -> None:
+    from trailtraining.pipelines import intervals
+
+    calls: list[tuple[str, str]] = []
+
+    def fake(oldest: str, newest: str) -> list[dict[str, Any]]:
+        calls.append((oldest, newest))
+        return [{"id": newest, "sleepSecs": 28000, "restingHR": 50}]
+
+    monkeypatch.setattr(intervals, "fetch_wellness", fake)
+    rows = intervals.fetch_wellness_range("2023-01-01", "2026-12-21")
+    assert calls[0][0] == "2023-01-01" and calls[-1][1] == "2026-12-21" and len(calls) == 9
+    assert rows[-1]["calendarDate"] == "2026-12-21"
+    for i in range(1, len(calls)):
+        end, start = calls[i - 1][1], calls[i][0]
+        assert date.fromisoformat(start) - date.fromisoformat(end) == timedelta(days=1)
+
+    monkeypatch.delenv("TRAILTRAINING_WELLNESS_NEWEST", raising=False)
+    monkeypatch.setenv("NEWEST", "2026-03-01")
+    assert intervals._newest_date(None) == date.today().isoformat()
+    assert "Ignoring NEWEST" in caplog.text
+    monkeypatch.setenv("TRAILTRAINING_WELLNESS_NEWEST", "2020-03-01")
+    assert intervals._newest_date(None) == "2020-03-01" and "stops sleep data" in caplog.text
+    assert intervals._newest_date("2026-01-01") == "2026-01-01"
+
+    assert "latest 2026-12-21" in intervals._summary(rows, "2026-12-21")
+    assert "days old" in intervals._summary(rows, "2027-01-21")
+    assert "no sleep" in intervals._summary([], "2027-01-21")
+
+
+def test_status_warns_when_recovery_data_stops_and_not_after_easy_weeks() -> None:
+    from trailtraining.analysis.render import render_status_text
+    from trailtraining.analysis.status import build_status_report
+
+    history = _history([8, 8, 8, 4, 8, 8, 8, 4, 8.5])
+    history[3]["sleep"] = {"sleepTimeSeconds": 28000, "restingHeartRate": 50}
+    report = build_status_report(history, today=MONDAY)
+    codes = {f["code"] for f in report["flags"]}
+    assert "recovery_data_stopped" in codes
+    assert not codes & {"ramp", "load_spike"}  # back to normal after an easy week
+    assert "Typical hard week" in render_status_text(report)
+    never = build_status_report(_history([8, 8, 8, 4, 8]), today=MONDAY)
+    assert "recovery_data_stopped" not in {f["code"] for f in never["flags"]}
+
+
+def test_tentative_goal() -> None:
+    from trailtraining.goal import Goal, GoalSet, describe_goal, parse_goal_text
+    from trailtraining.llm.goal_brief import goal_brief_lines
+
+    g = parse_goal_text(
+        "21k trail race, 1500m, on July 15 2027, haven't signed up yet", today=MONDAY
+    )
+    assert g.event.tentative and "tentative" in g.summary()
+    assert Goal.from_dict(g.to_dict()).event.tentative
+    assert "(tentative)" in "\n".join(describe_goal(g, today=MONDAY))
+    assert "date is tentative" in "\n".join(goal_brief_lines(GoalSet([g]), today=MONDAY))
+    assert not parse_goal_text("21k trail race on July 15 2027", today=MONDAY).event.tentative

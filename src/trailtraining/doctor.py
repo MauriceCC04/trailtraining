@@ -296,6 +296,11 @@ def _check_data(
         r.suggest(fetch_cmd)
     else:
         r.ok("Training data", f"{len(combined)} days, latest {latest}")
+    if latest is not None:
+        from trailtraining.analysis.status import recovery_gap_message
+
+        if gap := recovery_gap_message(combined, latest):
+            r.warn("Sleep / recovery data stopped", gap)
 
     _check_effort_model(r, prompting, fetch_cmd)
 

@@ -98,6 +98,13 @@ def render_status_text(report: dict[str, Any], *, weeks: int = 8) -> str:
 
     rows = (report.get("weeks") or [])[-weeks:]
     if rows:
+        pattern = report.get("pattern")
+        if pattern:
+            lines.append(
+                f"Typical hard week: {pattern['hard_week_hours']:g} h, "
+                f"{pattern['hard_week_km']:g} km, {pattern['hard_week_climb_m']} m climbing"
+                + (f" · cycle {pattern['cycle']} (hard:easy)" if pattern.get("cycle") else "")
+            )
         lines.append(f"Last {len(rows)} weeks")
         lines.append("  Week of      Load  Hours    Km  Climb  Hard  Longest  Ramp")
         for w in rows:

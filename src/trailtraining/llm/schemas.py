@@ -62,6 +62,7 @@ _EFFECTIVE_CONSTRAINTS_SCHEMA: dict[str, Any] = {
         "recovery_capability_key",
         "lifestyle_notes",
         "reasons",
+        "allowed_basis",
     ],
     "properties": {
         "allowed_week1_hours": {"type": ["number", "null"]},
@@ -74,6 +75,7 @@ _EFFECTIVE_CONSTRAINTS_SCHEMA: dict[str, Any] = {
         "recovery_capability_key": {"type": ["string", "null"]},
         "lifestyle_notes": {"type": "string"},
         "reasons": {"type": "array", "items": {"type": "string"}},
+        "allowed_basis": {"type": "string"},
     },
 }
 
@@ -500,6 +502,7 @@ def training_plan_output_contract_text() -> str:
         "- weekly_totals MUST reflect WEEK 1 values only (first 7 days).\n"
         "- planned_distance_km and planned_elevation_m MUST be null unless every non-rest day in week 1 includes matching estimated_distance_km / estimated_elevation_m values.\n"
         "- Structured fields are authoritative: title/workout text MUST agree with sport, session_type, is_rest_day, is_hard_day, and duration_minutes.\n"
+        "- Hard days (is_hard_day=true) MUST state an effort that is actually hard: a number (RPE 7+/10, HR zone, or pace/power from the data) in target_intensity, and reps, duration and recovery in workout. If the work is easy or moderate, use an easier session_type and is_hard_day=false.\n"
         "- Every day sets sport: one of the goal's sports (see Goal brief), 'strength', another sport as cross-training, or 'rest' on rest days.\n"
     )
 
@@ -514,6 +517,7 @@ def machine_plan_output_contract_text() -> str:
         "- Satisfy all hard constraints numerically.\n"
         "- weekly_totals MUST reflect week 1 only.\n"
         "- planned_distance_km and planned_elevation_m MUST be null unless every non-rest day in week 1 includes matching estimates.\n"
+        "- Hard days (is_hard_day=true) MUST state an effort that is actually hard: a number (RPE 7+/10, HR zone, or pace/power from the data) in target_intensity, and reps, duration and recovery in workout. If the work is easy or moderate, use an easier session_type and is_hard_day=false.\n"
         "- Every day sets sport: one of the goal's sports (see Goal brief), 'strength', another sport as cross-training, or 'rest' on rest days.\n"
     )
 

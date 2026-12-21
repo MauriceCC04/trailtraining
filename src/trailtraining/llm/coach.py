@@ -363,6 +363,7 @@ def _serialize_effective_constraints(
         "recovery_capability_key": effective.recovery_capability_key,
         "lifestyle_notes": effective.lifestyle_notes,
         "reasons": list(effective.reasons),
+        "allowed_basis": effective.allowed_basis,
     }
 
 
@@ -912,6 +913,20 @@ def run_coach_brief(
         cfg=constraint_config_from_env(),
         lifestyle_notes=cfg.lifestyle_notes,
     )
+
+    if prompt == "training-plan":
+        from trailtraining.goal import goals_for
+        from trailtraining.metrics.load_pattern import pattern_prompt_lines
+
+        main_goal = goals_for((cfg.primary_goal or "").strip(), today=calendar.today).main(
+            calendar.today
+        )
+        extras += pattern_prompt_lines(
+            source_data.rollups,
+            allowed_hours=effective.allowed_week1_hours,
+            plan_days=cfg.plan_days,
+            budget_hours=main_goal.weekly_hours if main_goal else None,
+        )
 
     client = _make_openrouter_client()
     use_two_stage = os.getenv("TRAILTRAINING_TWO_STAGE_PLAN", "").strip().lower() in {

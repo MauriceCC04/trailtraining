@@ -291,6 +291,17 @@ It never starts an interactive sign-in, and if a download fails it says so and u
 
 Every activity is labelled (recovery, easy, steady, long, tempo, intervals, race, strength, cross-training, with a `vert` tag for big climbing days). `status --explain` asks the AI coach to interpret the report, and the AI planner receives the same report so it can respond to missed sessions and flags.
 
+### Weekly volume: based on your hard weeks
+
+A plan's first week is capped so volume can't jump. The cap comes from your **hard weeks**, so a planned easy week doesn't shrink the next plan:
+
+* Finished weeks (Mon-Sun) from the last 12 are split into hard and easy (hard = at least 70% of a typical bigger week).
+* Reference = the highest average of **3 consecutive hard weeks**, at most 15% above your latest 3 hard weeks, so an old peak can't set today's cap. One unusually big week counts only partly.
+* Coming from a hard week: reference + ramp % (10%, or 5% without sleep/HRV data). After 1 easy week: 100%; after 2: 90%; 3: 75%; 4: 60%. After a longer break, or with less than 4 weeks of history, the last-7-days rule applies.
+* When readiness is fatigued, overreach risk is high or you logged an injury, the stricter of the two rules applies.
+
+Your hard:easy cycle (e.g. 3:1) is detected and used for week-by-week targets. Set it yourself with `trailtraining config set TRAILTRAINING_TRAINING_CYCLE 3:1`.
+
 ### Nutrition
 
 Fueling targets come from the **upcoming plan**, not last week, using sports-nutrition consensus ranges (ACSM / IOC):
