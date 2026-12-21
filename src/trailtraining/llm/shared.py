@@ -374,9 +374,11 @@ def training_plan_to_text(obj: dict[str, Any]) -> str:
         is_hard = bool(day_obj.get("is_hard_day"))
         mins = day_obj.get("duration_minutes")
         duration = f"{mins} min" if isinstance(mins, (int, float)) else "?"
-        tags = (["REST"] if is_rest else ([session_type.upper()] if session_type else [])) + (
-            ["HARD"] if is_hard and not is_rest else []
-        )
+        sport = _as_str(day_obj.get("sport"))
+        sport_tag = [sport.upper()] if sport and sport != "rest" and not is_rest else []
+        tags = (
+            ["REST"] if is_rest else (sport_tag + ([session_type.upper()] if session_type else []))
+        ) + (["HARD"] if is_hard and not is_rest else [])
         date_label = f"{weekday} {day_str}".strip() if weekday or day_str else "(unknown date)"
         lines.append(f"{date_label}: {title} ({', '.join(tags) or 'SESSION'}, {duration})")
 

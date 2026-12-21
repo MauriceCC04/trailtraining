@@ -49,7 +49,7 @@ class EffectiveConstraintContext:
 
 _REST_TEXT_OK_RE = re.compile(r"\b(rest|off|recovery day|no structured training)\b", re.I)
 _TRAINING_TEXT_RE = re.compile(
-    r"\b(run|jog|ride|bike|cycle|tempo|interval|hill|workout|long run|trail|aerobic|easy)\b",
+    r"\b(run|jog|ride|bike|cycle|spin|swim|row|ski|tempo|interval|hill|workout|long run|trail|aerobic|easy)\b",
     re.I,
 )
 

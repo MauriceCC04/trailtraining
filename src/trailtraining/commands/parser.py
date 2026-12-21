@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 
+from trailtraining.commands.goal_commands import cmd_goal
 from trailtraining.commands.insight_commands import cmd_fuel, cmd_status, cmd_today
 from trailtraining.commands.llm_commands import (
     cmd_coach,
@@ -35,6 +36,15 @@ from trailtraining.commands.tools_commands import (
     cmd_usage,
     cmd_use,
 )
+
+
+def _style_choices() -> list[str]:
+    from trailtraining.sports import PROFILES, STYLE_ALIASES
+
+    return sorted(set(PROFILES) | {"trailrunning", "triathlon"} | set(STYLE_ALIASES))
+
+
+_STYLE_CHOICES = _style_choices()
 
 
 def _env_float(name: str, default: float) -> float:
@@ -304,6 +314,25 @@ def build_parser() -> argparse.ArgumentParser:
     config_p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
     config_p.set_defaults(func=cmd_config)
 
+    goal_p = sub.add_parser("goal", help="Set or show what you're training for (any sport)")
+    goal_sub = goal_p.add_subparsers(dest="goal_action")
+    for name, helptext in (
+        ("set", "Replace your goals with this one"),
+        ("add", "Add another goal (e.g. a B race)"),
+    ):
+        gp = goal_sub.add_parser(name, help=helptext)
+        gp.add_argument(
+            "text", nargs="*", help='e.g. "Gran fondo 160 km, 2500 m climbing, June 14 2027"'
+        )
+        gp.add_argument("--priority", choices=["A", "B", "C", "a", "b", "c"], default=None)
+        gp.add_argument("--no-ai", action="store_true", help="Use the built-in reader only.")
+        gp.add_argument("--yes", action="store_true", help="Save without asking.")
+    goal_sub.add_parser("show", help="Show your goals (default)")
+    rm_p = goal_sub.add_parser("remove", help="Remove one goal by its number in `goal show`")
+    rm_p.add_argument("number", type=int)
+    goal_sub.add_parser("clear", help="Remove all saved goals (keeps a .bak copy)")
+    goal_p.set_defaults(func=cmd_goal)
+
     sub.add_parser("profiles", help="List the people set up on this computer").set_defaults(
         func=cmd_profiles
     )
@@ -410,8 +439,8 @@ def build_parser() -> argparse.ArgumentParser:
     coach_p.add_argument(
         "--style",
         default=None,
-        choices=["trailrunning", "triathlon"],
-        help="Prompt preset: changes system instructions.",
+        choices=_STYLE_CHOICES,
+        help="Sport profile for the coach (default: from your goal).",
     )
     coach_p.set_defaults(func=cmd_coach)
 
@@ -510,8 +539,8 @@ def build_parser() -> argparse.ArgumentParser:
     cycle_p.add_argument(
         "--style",
         default=None,
-        choices=["trailrunning", "triathlon"],
-        help="Prompt preset for the unified workflow.",
+        choices=_STYLE_CHOICES,
+        help="Sport profile for the coach (default: from your goal).",
     )
     cycle_p.add_argument("--rollups", default=None, help="Optional path to combined_rollups.json")
     cycle_p.add_argument(

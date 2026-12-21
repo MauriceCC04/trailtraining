@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from trailtraining.commands.common import _run
-from trailtraining.llm.rubrics import default_primary_goal_for_style
+from trailtraining.goal import resolve_style_and_goal
 
 
 def _resolve_lifestyle_notes(args: argparse.Namespace) -> str:
@@ -252,12 +252,7 @@ def cmd_coach(args: argparse.Namespace) -> None:
 
     def _inner() -> None:
         base_cfg = CoachConfig.from_env()
-        style = args.style or base_cfg.style or "trailrunning"
-        primary_goal = (
-            args.goal
-            or os.getenv("TRAILTRAINING_PRIMARY_GOAL")
-            or default_primary_goal_for_style(style)
-        )
+        style, primary_goal = resolve_style_and_goal(args.style, args.goal)
         lifestyle_notes = _resolve_lifestyle_notes(args) or base_cfg.lifestyle_notes
 
         cfg = CoachConfig(
@@ -429,12 +424,7 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
 
         print("==> Step 3/6: coach training-plan")
         base_cfg = CoachConfig.from_env()
-        style = args.style or base_cfg.style or "trailrunning"
-        primary_goal = (
-            args.goal
-            or os.getenv("TRAILTRAINING_PRIMARY_GOAL")
-            or default_primary_goal_for_style(style)
-        )
+        style, primary_goal = resolve_style_and_goal(args.style, args.goal)
         lifestyle_notes = _resolve_lifestyle_notes(args) or base_cfg.lifestyle_notes
         coach_cfg = CoachConfig(
             model=args.model or base_cfg.model,

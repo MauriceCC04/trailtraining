@@ -287,7 +287,7 @@ def build_report_html(
             for c in race.get("checks") or []
         )
         race_html = (
-            f"<section><h2>Race {_e(race['race_date'])}</h2><p>{race['weeks_to_race']} weeks away · "
+            f"<section><h2>{_e(race.get('name') or 'Race')} · {_e(race['race_date'])}</h2><p>{race['weeks_to_race']} weeks away · "
             f"{_e(race['phase'])} phase</p><ul>{checks}</ul></section>"
         )
 

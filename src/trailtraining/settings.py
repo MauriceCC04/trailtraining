@@ -40,7 +40,11 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("OPENROUTER_API_KEY", "AI", "OpenRouter API key", secret=True),
     Setting("TRAILTRAINING_LLM_MODEL", "AI", "Plan model"),
     Setting("TRAILTRAINING_SOFT_EVAL_MODEL", "AI", "Evaluation model"),
-    Setting("TRAILTRAINING_PRIMARY_GOAL", "Coaching", "Goal, e.g. '50k trail, 2500m, 2027-05-15'"),
+    Setting(
+        "TRAILTRAINING_PRIMARY_GOAL",
+        "Coaching",
+        "Goal in your own words (any sport); `goal set` saves a structured version",
+    ),
     Setting("TRAILTRAINING_LIFESTYLE_NOTES", "Coaching", "Schedule and access constraints"),
     Setting("TRAILTRAINING_PLAN_DAYS", "Coaching", "7, 14, 21 or 28", default="7"),
     Setting("TRAILTRAINING_PLAN_START", "Coaching", "YYYY-MM-DD, today or tomorrow"),

@@ -148,14 +148,23 @@ def render_status_text(report: dict[str, Any], *, weeks: int = 8) -> str:
             extra.append(f"{race['distance_km']:g} km")
         if race.get("elevation_m"):
             extra.append(f"{race['elevation_m']:.0f} m climbing")
+        name = race.get("name") or "Race"
         lines.append(
-            f"Race {race['race_date']}"
-            + (f" ({', '.join(extra)})" if extra else "")
+            f"{name} {race['race_date']}"
+            + (f" ({', '.join(extra)})" if extra and not race.get("legs") else "")
             + f": {race['weeks_to_race']} weeks away, {race['phase']} phase"
         )
+        if race.get("expected_hours"):
+            lines.append(
+                f"  Expected duration: ~{race['expected_hours']:g} h ({race.get('expected_hours_source')})"
+            )
         icons = {"on_track": "✅", "behind": "⚠️ ", "info": "•"}
         for c in race.get("checks") or []:
             lines.append(f"  {icons.get(c['status'], '•')} {c['message']}")
+        for ev in race.get("other_events") or []:
+            lines.append(
+                f"  • Also: [{ev['priority']}] {ev['name']} on {ev['date']} ({ev['days_away']} days)"
+            )
         lines.append("")
 
     flags = report.get("flags") or []

@@ -45,7 +45,11 @@ def _prop(name: str, value: str) -> str:
     return _fold_line(f"{name}:{value}") + "\r\n"
 
 
-def _session_type_to_category(session_type: str) -> str:
+def _session_type_to_category(session_type: str, sport: str = "") -> str:
+    if sport and sport != "rest" and session_type not in {"rest", "strength", "cross"}:
+        from trailtraining.sports import sport_word
+
+        return sport_word("generic", session_type, sport).upper()
     mapping = {
         "rest": "REST",
         "easy": "EASY RUN",
@@ -54,6 +58,7 @@ def _session_type_to_category(session_type: str) -> str:
         "tempo": "TEMPO",
         "intervals": "INTERVALS",
         "hills": "HILLS",
+        "skills": "TECHNIQUE",
         "strength": "STRENGTH",
         "cross": "CROSS TRAINING",
     }
@@ -153,7 +158,7 @@ def plan_to_ics(
         description = _ics_escape("\n\n".join(desc_parts))
 
         summary = _ics_escape(day.title)
-        category = _session_type_to_category(day.session_type)
+        category = _session_type_to_category(day.session_type, day.sport)
 
         lines.append("BEGIN:VEVENT\r\n")
         lines.append(_prop("UID", event_uid))
@@ -232,7 +237,6 @@ def find_latest_plan(prompting_dir: str) -> Path:
 def _fueling_by_date(artifact: TrainingPlanArtifact, prompting_dir: Path) -> dict[str, list[str]]:
     """Fueling notes per plan day; empty if they can't be computed."""
     import logging
-    import os
 
     from trailtraining.nutrition.targets import build_nutrition_targets, fueling_details
     from trailtraining.util.state import load_json
@@ -244,7 +248,7 @@ def _fueling_by_date(artifact: TrainingPlanArtifact, prompting_dir: Path) -> dic
         targets = build_nutrition_targets(
             plan,
             combined if isinstance(combined, list) else [],
-            goal=(os.getenv("TRAILTRAINING_PRIMARY_GOAL") or "").strip(),
+            goal="",  # the profile's goals
             today=first,
         )
         return {d["date"]: fueling_details(d) for d in targets["days"] if d["band"] != "rest"}

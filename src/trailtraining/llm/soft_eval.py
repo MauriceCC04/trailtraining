@@ -71,7 +71,8 @@ class SoftEvalConfig:
                 "TRAILTRAINING_SOFT_EVAL_VERBOSITY",
                 cls.verbosity,
             ),
-            primary_goal=os.getenv("TRAILTRAINING_PRIMARY_GOAL") or None,
+            # The plan's own meta.primary_goal is what it was written for; --goal overrides.
+            primary_goal=None,
             lifestyle_notes=os.getenv("TRAILTRAINING_LIFESTYLE_NOTES", "").strip(),
             skip_synthesis=(
                 os.getenv("TRAILTRAINING_SOFT_EVAL_SKIP_SYNTHESIS", "").strip().lower()
@@ -901,7 +902,32 @@ def _few_shot_examples_for_batch(rubric_ids: list[str], *, style: str) -> list[s
                 ]
             )
 
-    return lines
+    return _adapt_examples_to_sport(lines, style)
+
+
+def _adapt_examples_to_sport(lines: list[str], style: str) -> list[str]:
+    """The built-in examples are trail running and triathlon; for other sports, point the
+    specificity marker at that sport's marker id and say the examples are illustrative."""
+    from trailtraining import sports
+
+    sid = _normalize_style(style)
+    if sid in {"trail", "triathlon"}:
+        return lines
+    profile = sports.get_profile(sid)
+    if not profile.specificity_markers:
+        return lines
+    mid, label, _ = profile.specificity_markers[0]
+    out = [
+        line.replace('"trail_specificity"', f'"{mid}"').replace('"Trail specificity"', f'"{label}"')
+        for line in lines
+    ]
+    if out:
+        out.insert(
+            1,
+            f"The examples come from trail running; apply the same scoring logic to the athlete's "
+            f"actual sport and goal ({profile.name}).",
+        )
+    return out
 
 
 # ---------------------------------------------------------------------------

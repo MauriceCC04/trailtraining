@@ -2,7 +2,7 @@
 
 ![CI](https://github.com/MauriceCC04/trailtraining/actions/workflows/ci.yml/badge.svg)
 
-A local-first Python CLI that turns Strava, Garmin, and Intervals.icu data into auditable coaching artifacts: structured plans, deterministic evaluation, readiness forecasting, soft rubric-based review, iterative revision, and calendar export.
+A local-first Python CLI that turns Strava, Garmin, and Intervals.icu data into auditable coaching artifacts for any endurance goal (running, trail, cycling, swimming, triathlon, hiking, rowing, skiing, or just getting fitter): structured plans, deterministic evaluation, readiness forecasting, soft rubric-based review, iterative revision, and calendar export.
 
 Most AI coaching tools are generic and unverifiable. `trailtraining` is an attempt to build something better: every output is grounded in local data, checked against explicit constraints, and revisable from its own evaluation report.
 
@@ -179,6 +179,12 @@ trailtraining --profile alice auth-strava   # one-time Strava sign-in
 eval "$(trailtraining completion zsh)"      # optional: tab completion (bash and fish too)
 ```
 
+Then tell it what you're training for, in your own words and for any sport:
+
+```bash
+trailtraining goal set "Gran fondo 160 km, 2500 m climbing, June 14 2027, 8 h/week"
+```
+
 `trailtraining use alice` makes `alice` the default, so you can drop `--profile alice` from every command (with only one profile it's picked automatically).
 
 ### Where everything lives
@@ -189,7 +195,8 @@ Everything goes in one folder you can see in Finder, with one subfolder per pers
 ~/TrailTraining/
 ├── settings.env          ← shared by everyone: OpenRouter key, models, Strava app (optional)
 ├── alice/
-│   ├── settings.env      ← alice's own keys, heart rate, goal, diet notes
+│   ├── settings.env      ← alice's own keys, heart rate, diet notes
+│   ├── goals.json        ← what alice is training for (`goal set`)
 │   ├── Reports/          ← the files to open: report.html, today.txt, status.txt,
 │   │                        fueling.txt, training-plan.txt, training-plan.ics, *.md
 │   └── .data/            ← downloads, databases and working files (hidden; leave it alone)
@@ -217,6 +224,31 @@ trailtraining migrate             # moves it after you confirm
 ```
 
 It moves each profile's data folder (renaming, not copying), puts identical keys in the shared `settings.env`, copies readable files into `Reports/`, keeps the old settings as `<name>.env.migrated`, and lists leftover folders for you to check. It never deletes anything.
+
+## Goals (any sport)
+
+The coach plans for **your** goal, not a built-in sport template. Describe it once:
+
+```bash
+trailtraining goal set "Ironman 70.3 in June 2027, sub 5:30, 10 h/week, weak swimmer"
+trailtraining goal add --priority B "Half marathon on March 8 2027"   # tune-up event
+trailtraining goal show                                              # what the coach will use
+trailtraining goal remove 2 / goal clear
+```
+
+`goal set` asks the AI (the evaluation model, so it's cheap) to turn your words into a structured goal: sports, event type, date, distance or legs, climbing, target, hours and days per week, experience and notes. It asks up to three follow-up questions if something important is missing, shows the result, and saves it as `goals.json` next to your settings after you confirm. `--no-ai` uses the built-in reader instead, which understands common goals (marathons, gran fondos, centuries, triathlon distances, swim races, treks, "get fitter"). An existing `TRAILTRAINING_PRIMARY_GOAL` still works and is read the same way.
+
+Everything follows from the structured goal:
+
+* **Coach instructions**: one sport-neutral coach prompt, plus sport notes from a small reference table (`src/trailtraining/sports.py`: key sessions, intensity measures, event demands, long-session caps). Running, trail, cycling, swimming, triathlon, multisport, hiking, rowing and cross-country skiing have entries; anything else uses the generic endurance entry. Adding a sport is one entry in that file.
+* **Goal brief** in every AI prompt: the event and its date, training phase, what the event demands, an expected duration from your recent sessions, your time budget, how much of your recent training is in the goal's sports, and how to treat other events.
+* **Plans** name each day's sport (`"sport": "ride"`) and write sessions in that sport's terms: long ride, threshold swim set, power hike.
+* **Activity labels**: sessions outside your goal's sports are tagged cross-training; a 3-hour ride isn't counted as a hard day for a cyclist.
+* **Event readiness** checks the right things: longest ride vs. event duration for a fondo, longest run for a marathon, climbing for hilly events, swim frequency and each leg for a triathlon, plus a taper check.
+* **Plan evaluation**: rubric markers are generated from the sport and the goal (e.g. `ride_specificity`, `discipline_balance`, `time_budget_fit`).
+* **Seasons**: rank goals A / B / C. The main goal is the next A goal; B events get a short freshen-up and C events are trained through. When a goal is over, the next one takes over.
+
+`--style` on `coach` and `run-training-cycle` still forces a sport profile (`run`, `trail`, `ride`, `swim`, `triathlon`, ...; `trailrunning` still works).
 
 ## Everyday use
 
@@ -517,15 +549,15 @@ AI usage is logged to `~/TrailTraining/<profile>/.data/llm_usage.jsonl`.
 
 ## Soft evaluation rubrics
 
-The soft evaluator grades plans across five rubrics (weights for trail running shown):
+The soft evaluator grades plans across five rubrics. Markers are generated from your goal's sport profile and the goal itself:
 
 | Rubric | Weight | What it checks |
 |---|---|---|
-| `goal_alignment` | 30% | Plan targets trail running specifically, not generic fitness |
+| `goal_alignment` | 30% | Plan targets your goal and its sport (e.g. `trail_specificity`, `ride_specificity`, `discipline_balance`), not generic fitness |
 | `plan_coherence` | 25% | Hard/easy spacing, session type matches purpose, totals arithmetic, week-level fatigue logic |
 | `explanation_quality` | 20% | Reasoning is specific and non-generic, day purposes are useful |
 | `caution_proportionality` | 15% | Warnings match context; missing data is acknowledged and acted on |
-| `actionability` | 10% | Sessions are concrete enough to execute day-to-day |
+| `actionability` | 10% | Sessions are concrete enough to execute day-to-day and fit your time budget |
 
 Each rubric is scored independently in its own LLM call (4 batch calls total, run in parallel by default). Rubric scores are derived from the average of their marker scores — they are never asked for directly, which prevents the model from anchoring a rubric score and then reverse-engineering marker evidence to match it.
 
@@ -534,7 +566,7 @@ Key markers include `week_coherence` (scored last within `plan_coherence`, after
 Two markers carry explicit **failure conditions** that trigger a score of 1 regardless of other evidence:
 
 - `load_progression_logic` — planned week 1 volume is more than 15% above the last 7 days without explicit justification.
-- `non_competing_focus` — more than one non-running session per week without a stated rationale connecting it to the trail goal.
+- `non_competing_focus` — sessions outside the goal's sports without a stated reason (the exact rule comes from the sport profile, e.g. more than one non-running session per week for a trail goal).
 
 When `TRAILTRAINING_LIFESTYLE_NOTES` is set, the evaluator receives the constraints alongside the rubrics and adjusts scoring accordingly — road sessions forced by schedule constraints are not penalized under `trail_specificity`, and cycling sessions are not flagged under `non_competing_focus` when the schedule makes them the sensible weekday option.
 

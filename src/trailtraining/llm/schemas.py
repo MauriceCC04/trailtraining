@@ -135,6 +135,7 @@ _MACHINE_DAY_SCHEMA: dict[str, Any] = {
     "required": [
         "date",
         "session_type",
+        "sport",
         "is_rest_day",
         "is_hard_day",
         "duration_minutes",
@@ -156,15 +157,26 @@ _MACHINE_DAY_SCHEMA: dict[str, Any] = {
                 "tempo",
                 "intervals",
                 "hills",
+                "skills",
                 "strength",
                 "cross",
             ],
+        },
+        "sport": {
+            "type": "string",
+            "description": (
+                "The day's sport: one of the goal's sports (run, ride, swim, row, ski, hike...), "
+                "'strength', another sport as cross-training, or 'rest' on rest days."
+            ),
         },
         "is_rest_day": {"type": "boolean"},
         "is_hard_day": {"type": "boolean"},
         "duration_minutes": {"type": "integer", "minimum": 0, "maximum": 420},
         "target_intensity": {"type": "string"},
-        "terrain": {"type": "string"},
+        "terrain": {
+            "type": "string",
+            "description": "Setting: terrain and climbing, road, trail, pool, open water, indoor trainer...",
+        },
         "workout": {"type": "string"},
         "estimated_distance_km": {"type": ["number", "null"], "minimum": 0},
         "estimated_elevation_m": {"type": ["number", "null"], "minimum": 0},
@@ -178,6 +190,7 @@ _TRAINING_DAY_SCHEMA: dict[str, Any] = {
         "date",
         "title",
         "session_type",
+        "sport",
         "is_rest_day",
         "is_hard_day",
         "duration_minutes",
@@ -202,15 +215,26 @@ _TRAINING_DAY_SCHEMA: dict[str, Any] = {
                 "tempo",
                 "intervals",
                 "hills",
+                "skills",
                 "strength",
                 "cross",
             ],
+        },
+        "sport": {
+            "type": "string",
+            "description": (
+                "The day's sport: one of the goal's sports (run, ride, swim, row, ski, hike...), "
+                "'strength', another sport as cross-training, or 'rest' on rest days."
+            ),
         },
         "is_rest_day": {"type": "boolean"},
         "is_hard_day": {"type": "boolean"},
         "duration_minutes": {"type": "integer", "minimum": 0, "maximum": 420},
         "target_intensity": {"type": "string"},
-        "terrain": {"type": "string"},
+        "terrain": {
+            "type": "string",
+            "description": "Setting: terrain and climbing, road, trail, pool, open water, indoor trainer...",
+        },
         "workout": {"type": "string"},
         "purpose": {"type": "string"},
         "signal_ids": {"type": "array", "items": {"type": "string"}},
@@ -475,7 +499,8 @@ def training_plan_output_contract_text() -> str:
         "- If data is missing, write it in data_notes; do NOT fabricate.\n"
         "- weekly_totals MUST reflect WEEK 1 values only (first 7 days).\n"
         "- planned_distance_km and planned_elevation_m MUST be null unless every non-rest day in week 1 includes matching estimated_distance_km / estimated_elevation_m values.\n"
-        "- Structured fields are authoritative: title/workout text MUST agree with session_type, is_rest_day, is_hard_day, and duration_minutes.\n"
+        "- Structured fields are authoritative: title/workout text MUST agree with sport, session_type, is_rest_day, is_hard_day, and duration_minutes.\n"
+        "- Every day sets sport: one of the goal's sports (see Goal brief), 'strength', another sport as cross-training, or 'rest' on rest days.\n"
     )
 
 
@@ -489,6 +514,7 @@ def machine_plan_output_contract_text() -> str:
         "- Satisfy all hard constraints numerically.\n"
         "- weekly_totals MUST reflect week 1 only.\n"
         "- planned_distance_km and planned_elevation_m MUST be null unless every non-rest day in week 1 includes matching estimates.\n"
+        "- Every day sets sport: one of the goal's sports (see Goal brief), 'strength', another sport as cross-training, or 'rest' on rest days.\n"
     )
 
 

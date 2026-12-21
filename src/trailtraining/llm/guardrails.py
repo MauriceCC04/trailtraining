@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from trailtraining import sports
 from trailtraining.llm.constraints import (
     ConstraintConfig,
     EffectiveConstraintContext,
@@ -21,9 +22,28 @@ _TITLE_BY_SESSION_TYPE = {
     "tempo": "Tempo session",
     "intervals": "Intervals session",
     "hills": "Hill session",
+    "skills": "Technique session",
     "strength": "Strength session",
     "cross": "Cross-training",
 }
+_DEFAULT_SETTING = {"run": "road", "ride": "road", "swim": "pool", "row": "water", "hike": "trail"}
+
+
+def _sport(day: dict[str, Any]) -> str:
+    """The day's sport family ('' for older plans without a sport field)."""
+    raw = str(day.get("sport") or "").strip().lower()
+    if not raw or raw == "rest":
+        return ""
+    if raw in sports.FAMILY_WORDS:
+        return raw
+    return next((f for f, words in sports.FAMILY_WORDS.items() if raw in words), raw)
+
+
+def _session_name(day: dict[str, Any], st: str) -> str:
+    sport = _sport(day)
+    if not sport:
+        return _TITLE_BY_SESSION_TYPE.get(st, "Training session")
+    return sports.sport_word("generic", st, sport)
 
 
 def _get_cfg() -> ConstraintConfig:
@@ -51,6 +71,7 @@ def _canonicalize_rest_day(
     d["title"] = "Rest day"
     d["target_intensity"] = "rest"
     d["terrain"] = "n/a"
+    d["sport"] = "rest"
     d["workout"] = "Rest day. No structured training."
 
     current = d.get("duration_minutes")
@@ -111,7 +132,7 @@ def _min_minutes_for_day(d: dict[str, Any]) -> int:
         return 0
 
     st = str(d.get("session_type") or "")
-    if st == "strength":
+    if st in ("strength", "skills"):
         return 20
     if st in ("easy", "aerobic"):
         return 30
@@ -132,6 +153,12 @@ def _canonical_non_rest_workout(day: dict[str, Any]) -> str:
     terrain = str(day.get("terrain") or "").strip() or "mixed terrain"
     intensity = str(day.get("target_intensity") or "").strip() or st
 
+    if _sport(day) and st not in ("strength", "cross"):
+        name = _session_name(day, st).lower()
+        effort = f" at {intensity} effort" if st in _HARD_TYPES else ""
+        return f"{mins} min {name} ({terrain}){effort}."
+    if st == "skills":
+        return f"{mins} min technique session ({terrain})."
     if st == "easy":
         return f"{mins} min easy run on {terrain}."
     if st == "aerobic":
@@ -163,6 +190,8 @@ def _canonicalize_day(day: dict[str, Any]) -> None:
         day["title"] = "Rest day"
         day["target_intensity"] = "rest"
         day["terrain"] = "n/a"
+        if "sport" in day:
+            day["sport"] = "rest"
         day["workout"] = "Rest day. No structured training."
         purpose = str(day.get("purpose") or "").strip()
         if not purpose or "run" in purpose.lower() or "workout" in purpose.lower():
@@ -175,9 +204,15 @@ def _canonicalize_day(day: dict[str, Any]) -> None:
     mins = day.get("duration_minutes")
     if not isinstance(mins, (int, float)) or float(mins) <= 0:
         day["duration_minutes"] = _min_minutes_for_day(day)
-    day["title"] = _TITLE_BY_SESSION_TYPE.get(st, "Training session")
+    day["title"] = _session_name(day, st)
     day["target_intensity"] = str(day.get("target_intensity") or "").strip() or st
-    day["terrain"] = str(day.get("terrain") or "").strip() or ("road" if st != "long" else "trail")
+    sport = _sport(day)
+    default_setting = (
+        _DEFAULT_SETTING.get(sport, "as suited to the sport")
+        if sport
+        else ("road" if st != "long" else "trail")
+    )
+    day["terrain"] = str(day.get("terrain") or "").strip() or default_setting
     day["workout"] = _canonical_non_rest_workout(day)
 
 
@@ -191,7 +226,7 @@ def _reduction_priority(d: dict[str, Any]) -> tuple[int, int]:
 
     if not bool(d.get("is_hard_day")):
         band = 1
-        if st in ("easy", "aerobic", "strength"):
+        if st in ("easy", "aerobic", "strength", "skills"):
             band = 1
         elif st in ("cross", "long"):
             band = 2

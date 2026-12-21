@@ -447,7 +447,7 @@ def evaluate_training_plan_quality_file(
                     stats["soft_eval_error"] = f"All {n} runs failed. Last error: {last_error}"
             else:
                 successful_runs = len(all_assessments)
-                style = str(all_assessments[0].get("style") or (obj.meta.style or "trailrunning"))
+                style = str(all_assessments[0].get("style") or (obj.meta.style or "generic"))
                 variance = _compute_marker_variance(all_run_markers) if successful_runs > 1 else {}
                 high_variance = {
                     mid: std for mid, std in variance.items() if std > _HIGH_VARIANCE_THRESHOLD

@@ -102,6 +102,16 @@ def reports_dir(profile: Optional[str] = None) -> Path:
     return Path(config.base_dir()) / REPORTS_DIR
 
 
+def goals_file(profile: Optional[str] = None) -> Path:
+    """goals.json: next to settings.env (new layout) or in the data folder (old layout)."""
+    profile = profile or current_profile()
+    if uses_new_layout(profile):
+        return profile_dir(profile) / "goals.json"
+    from trailtraining import config
+
+    return Path(config.base_dir()) / "goals.json"
+
+
 def garmin_dir(profile: Optional[str] = None) -> Path:
     """Per-profile GarminDb config and session (kept with the data in the new layout)."""
     profile = profile or current_profile()
