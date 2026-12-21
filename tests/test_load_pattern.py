@@ -264,3 +264,14 @@ def test_rough_finish_time_is_a_target_but_weekly_hours_are_not() -> None:
     g = parse_goal_text("21k trail race July 15 2027, about 3 hours, 8.5 h/week", today=MONDAY)
     assert g.event.target_time == "about 3 hours" and g.weekly_hours == 8.5
     assert parse_goal_text("marathon, about 8 h per week", today=MONDAY).event.target_time == ""
+
+
+def test_a_named_day_is_kept_when_the_ai_rounds_to_the_month() -> None:
+    from trailtraining.goal import Event, Goal, _fill_gaps, parse_goal_text
+
+    ai = Goal(event=Event(kind="race", date="2027-07-31", approximate_date=True))
+    _fill_gaps(ai, parse_goal_text("21k trail race around July 15 2027", today=MONDAY))
+    assert ai.event.date == "2027-07-15" and not ai.event.approximate_date
+    month = Goal(event=Event(kind="race", date="2027-07-31", approximate_date=True))
+    _fill_gaps(month, parse_goal_text("21k trail race in July 2027", today=MONDAY))
+    assert month.event.date == "2027-07-31" and month.event.approximate_date

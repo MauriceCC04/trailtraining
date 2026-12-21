@@ -554,6 +554,7 @@ Rules:
   when known; standard distances (sprint, olympic, 70.3, full) may be filled in.
 - Convert miles to km and feet to metres. A date without a year is the next occurrence; a
   month without a day sets approximate_date=true and uses the last day of that month.
+  "Around July 15" names a day: use July 15, not the end of the month.
 - tentative: true when the athlete isn't signed up yet or says the event or date isn't fixed.
 - target_time: any finish time the athlete mentions for the event, exact or rough ("about 3 hours",
   "sub 3:30"). Hours per week are weekly_hours, never a target.
@@ -611,6 +612,9 @@ def _fill_gaps(goal: Goal, other: Goal) -> None:
             setattr(e, name, getattr(o, name))
             if name == "date":
                 e.approximate_date = o.approximate_date
+    # "around July 15" names a day: keep it instead of the end of the month.
+    if o.date and not o.approximate_date and e.approximate_date and e.date != o.date:
+        e.date, e.approximate_date = o.date, False
     if not e.target_time and o.target_time:
         e.target_time = o.target_time
     if not e.legs and o.legs:
