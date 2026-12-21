@@ -449,6 +449,7 @@ def test_schedule_crontab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
     with pytest.raises(ConfigError):
         shell_tools._parse_time("25:00")
 
+    monkeypatch.delenv("TRAILTRAINING_HOME", raising=False)
     crontab = {"text": "0 1 * * * other-job\n"}
 
     def fake_run(cmd: list[str], **kw: Any) -> Any:

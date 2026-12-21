@@ -114,6 +114,7 @@ class EffectiveConstraintsArtifact(StrictModel):
     recovery_capability_key: Optional[str] = None
     lifestyle_notes: str = ""
     reasons: list[str] = Field(default_factory=list)
+    allowed_basis: str = ""
 
 
 class Readiness(StrictModel):

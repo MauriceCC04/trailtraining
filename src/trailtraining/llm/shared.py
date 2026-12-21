@@ -48,6 +48,36 @@ _MONTH_PATTERN = (
 )
 
 
+_BEFORE_MAY = re.compile(
+    r"(?:^|\b(?:in|by|around|early|mid|late|end of|before|this|next|for)[\s-]+)$"
+)
+_NAMED_DAY = (
+    # July 15 / July 15th, 2027 (but not "June 8 h/week")
+    re.compile(
+        rf"\b(?P<month>{_MONTH_PATTERN})\.?\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(?P<year>\d{{4}})\b)?"
+        r"(?!\s*(?:k|km|mi|miles?|h|hrs?|hours?|m|min|minutes?|days?|weeks?|x|%|:|\.\d)\b)(?![:.]\d)"
+    ),
+    # 15 July / 15th of July 2027
+    re.compile(
+        rf"(?<![\d:.])(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month>{_MONTH_PATTERN})\b"
+        r"(?:,?\s+(?P<year>\d{4})\b)?"
+    ),
+)
+
+
+def _named_day(low: str, today: date) -> Optional[date]:
+    """An exact day in words; without a year, its next occurrence."""
+    for pattern in _NAMED_DAY:
+        for m in pattern.finditer(low):
+            month, day = _MONTH_MAP[m.group("month")], int(m.group("day"))
+            with contextlib.suppress(ValueError):
+                if m.group("year"):
+                    return date(int(m.group("year")), month, day)
+                this_year = date(today.year, month, day)
+                return this_year if this_year >= today else date(today.year + 1, month, day)
+    return None
+
+
 def parse_race_context(goal_text: str, today: Optional[date] = None) -> dict[str, Any]:
     today = today or date.today()
     low = goal_text.strip().lower()
@@ -60,12 +90,7 @@ def parse_race_context(goal_text: str, today: Optional[date] = None) -> dict[str
             race_date = date.fromisoformat(match.group(1))
 
     if not race_date:
-        match = re.search(rf"\b({_MONTH_PATTERN})\s+(\d{{1,2}}),?\s+(\d{{4}})\b", low)
-        if match:
-            month = _MONTH_MAP.get(match.group(1))
-            if month:
-                with contextlib.suppress(ValueError):
-                    race_date = date(int(match.group(3)), month, int(match.group(2)))
+        race_date = _named_day(low, today)
 
     if not race_date:
         match = re.search(rf"\b({_MONTH_PATTERN})\s+(\d{{4}})\b", low)
@@ -79,7 +104,15 @@ def parse_race_context(goal_text: str, today: Optional[date] = None) -> dict[str
                     is_approximate = True
 
     if not race_date:
-        match = re.search(rf"\b(?:in\s+)?({_MONTH_PATTERN})\b", low)
+        match = next(
+            (
+                m
+                for m in re.finditer(rf"\b({_MONTH_PATTERN})\b", low)
+                # "I may run a marathon" is not the month
+                if m.group(1) != "may" or _BEFORE_MAY.search(low[: m.start()])
+            ),
+            None,
+        )
         if match:
             month = _MONTH_MAP.get(match.group(1))
             if month:

@@ -142,15 +142,18 @@ def _add_clean_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--clean",
         action="store_true",
-        help="Delete files in BOTH processing/ and prompting/ before running.",
+        help="Start fresh: clear downloads AND saved plans (one backup is kept in .data/backup). "
+        "Strava then only goes back one year.",
     )
     parser.add_argument(
         "--clean-processing",
         action="store_true",
-        help="Delete files in processing/ before running.",
+        help="Clear downloads before running (one backup is kept in .data/backup).",
     )
     parser.add_argument(
-        "--clean-prompting", action="store_true", help="Delete files in prompting/ before running."
+        "--clean-prompting",
+        action="store_true",
+        help="Clear saved plans and results first (one backup is kept in .data/backup).",
     )
 
 
@@ -365,7 +368,8 @@ def build_parser() -> argparse.ArgumentParser:
     install_p.add_argument(
         "--all", action="store_true", help="One daily run covering every profile."
     )
-    schedule_sub.add_parser("remove", help="Remove the daily sync")
+    remove_p = schedule_sub.add_parser("remove", help="Remove the daily sync")
+    remove_p.add_argument("--all", action="store_true", help="Remove the run covering everyone.")
     schedule_sub.add_parser("status", help="Show the schedule")
     schedule_p.set_defaults(func=cmd_schedule)
 

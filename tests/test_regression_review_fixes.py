@@ -174,12 +174,14 @@ def test_get_or_create_deterministic_forecast_logs_save_failures_but_returns_pay
             self.inputs: dict[str, int] = {"x": 1}
             self.drivers: dict[str, list[str]] = {"readiness": [], "overreach_risk": []}
 
-    def fake_compute_readiness_and_risk(combined: list[dict[str, object]]) -> FakeForecast:
+    def fake_compute_readiness_and_risk(
+        combined: list[dict[str, object]], rollups: object = None
+    ) -> FakeForecast:
         return FakeForecast()
 
     fake_module_any = cast(Any, fake_module)
     fake_module_any.compute_readiness_and_risk = cast(
-        Callable[[list[dict[str, object]]], FakeForecast],
+        Callable[..., FakeForecast],
         fake_compute_readiness_and_risk,
     )
 

@@ -141,6 +141,11 @@ def goal_brief_lines(
         if days is not None and days >= 0:
             phase = _phase(days)
             lines.append(f"Training phase: {PHASE_TEXT[phase]}")
+            if main.event.tentative:
+                lines.append(
+                    "The date is tentative (not signed up yet): use it for the overall phase, "
+                    "but don't schedule a taper or race day around the exact date."
+                )
             if days < plan_days:
                 lines.append(
                     f"The event falls inside this {plan_days}-day plan (day {days + 1}): plan the "

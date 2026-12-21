@@ -294,7 +294,7 @@ def build_report_html(
     week_rows = "".join(
         f"<tr><td>{_e(w['week_start'])}</td><td>{w['load']:.1f}</td><td>{w['hours']:.1f}</td>"
         f"<td>{w['distance_km']:.0f}</td><td>{w['elevation_m']}</td><td>{w['hard_sessions']}</td>"
-        f"<td>{w['longest_min']}</td><td>{_ramp(w.get('ramp_pct'))}</td></tr>"
+        f"<td>{w['longest_min']}</td><td>{'so far' if w.get('in_progress') else _ramp(w.get('ramp_pct'))}</td></tr>"
         for w in weeks[-8:]
     )
     dist = cur.get("intensity_28d") or {}

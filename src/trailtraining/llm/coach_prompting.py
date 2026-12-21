@@ -194,6 +194,16 @@ def _summarize_day(day: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+REPORT_OUTPUT_CONTRACT = """
+## Output format (STRICT)
+- Write a Markdown document for the athlete to read: headings, short paragraphs, bullets or tables.
+- Never output JSON, code blocks, field names or signal ids.
+- The athlete already has a training plan ("Current training plan" above, when present). Don't
+  write a new one or change its sessions, durations or climbing. If you think a session should
+  change, say so in one sentence and leave the rest as planned.
+"""
+
+
 def _build_common_sections(
     *,
     prompt_name: str,
@@ -225,9 +235,15 @@ def _build_common_sections(
         "",
         *_lifestyle_notes_section(lifestyle_notes),
         *_race_context_section(primary_goal),
-        "## Eval-coach constraints (MUST satisfy)",
-        build_eval_constraints_block(rollups, effective),
-        "",
+        *(
+            [
+                "## Eval-coach constraints (MUST satisfy)",
+                build_eval_constraints_block(rollups, effective),
+                "",
+            ]
+            if prompt_name == "training-plan"
+            else []
+        ),
         "## Personal profile (raw JSON)",
         _safe_json_snippet(personal, max_chars=50_000),
         "",
@@ -249,7 +265,9 @@ def _build_common_sections(
                 "## Deterministic readiness and overreach risk (authoritative)",
                 _safe_json_snippet(deterministic_forecast, max_chars=40_000),
                 "",
-                "Use the deterministic readiness.status for readiness.status in your output.",
+                "Use the deterministic readiness.status for readiness.status in your output."
+                if prompt_name == "training-plan"
+                else "Use this readiness status; don't work out a different one.",
                 "",
             ]
         )
@@ -265,7 +283,9 @@ def _build_common_sections(
             f"## Retrieved history (weekly summaries; last {retrieval_weeks} weeks)",
             _safe_json_snippet(ctx.get("weekly_history"), max_chars=50_000),
             "",
-            "## Signal registry (you MUST cite signal_ids from here)",
+            "## Signal registry (you MUST cite signal_ids from here)"
+            if prompt_name == "training-plan"
+            else "## Signal values (for reference; never print signal ids)",
             _safe_json_snippet(signal_registry, max_chars=80_000),
             "",
         ]
@@ -304,12 +324,15 @@ def build_prompt_text(
     cal = calendar or resolve_plan_calendar(combined)
     is_plan = prompt_name == "training-plan"
     insert_at = sections.index("## Evaluation context") + 3
-    sections[insert_at:insert_at] = [
+    plan_rules = [
         f"Plan duration: {plan_days} days",
         "",
         "The output plan MUST target the primary goal above and copy it exactly into meta.primary_goal.",
         f"The output plan MUST contain exactly {plan_days} days in plan.days.",
         "",
+    ]
+    sections[insert_at:insert_at] = [
+        *(plan_rules if is_plan else [""]),
         *calendar_prompt_lines(cal, plan_days=plan_days if is_plan else None),
         *(extra_sections or []),
     ]
@@ -343,7 +366,10 @@ def build_prompt_text(
         parts.append(tail)
         used += len(tail)
 
-    if prompt_name == "training-plan":
+    if not is_plan:
+        parts.append(REPORT_OUTPUT_CONTRACT)
+
+    if is_plan:
         contract = "\n## Output Contract (STRICT)\n" + training_plan_output_contract_text() + "\n"
         if used + len(contract) <= budget:
             parts.append(contract)

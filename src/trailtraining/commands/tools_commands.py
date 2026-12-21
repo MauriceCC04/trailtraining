@@ -178,9 +178,14 @@ def cmd_schedule(args: argparse.Namespace) -> None:
                 "(with a desktop notification)."
             )
         elif action == "remove":
-            print(remove_schedule(profile))
+            print(remove_schedule("all" if getattr(args, "all", False) else profile))
         else:
             status = schedule_status(profile)
+            everyone = schedule_status("all")
+            if everyone:
+                print(f"Everyone: {everyone}")
+                if not status:
+                    return
             print(
                 status
                 or "No daily sync scheduled. Add one: trailtraining schedule install --time 06:30"
@@ -197,11 +202,13 @@ def run_for_all_profiles(command: list[str]) -> None:
     import subprocess
 
     from trailtraining import home
+    from trailtraining.commands.common import environment_for_other_profile
 
     profiles = home.list_profiles()
     if not profiles:
         print("No profiles yet. Create one with `trailtraining --profile <name> init`.")
         return
+    env = environment_for_other_profile()
     failures = 0
     for i, info in enumerate(profiles):
         if i:
@@ -210,6 +217,7 @@ def run_for_all_profiles(command: list[str]) -> None:
         result = subprocess.run(
             [sys.executable, "-m", "trailtraining.cli", "--profile", info.name, *command],
             check=False,
+            env=env,
         )
         failures += result.returncode != 0
     if failures:

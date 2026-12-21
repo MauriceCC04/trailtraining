@@ -256,7 +256,7 @@ def test_run_for_all_profiles_runs_each_profile(fake_home, monkeypatch, capsys):
     class Result:
         returncode = 0
 
-    def fake_run(cmd, check):
+    def fake_run(cmd, check, env):
         calls.append(cmd)
         return Result()
 

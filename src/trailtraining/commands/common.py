@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from pathlib import Path
 
 from trailtraining.util.errors import TrailTrainingError
@@ -90,6 +90,29 @@ def _parse_env_value(raw_value: str) -> str:
     return value
 
 
+# Settings this process read from files (not from the user's shell).
+_LOADED: dict[str, str] = {}
+
+
+def _forget_loaded_settings(env: MutableMapping[str, str]) -> None:
+    for key, value in _LOADED.items():
+        if env.get(key) == value:
+            env.pop(key, None)
+
+
+def environment_for_other_profile() -> dict[str, str]:
+    """The user's shell environment without the current profile's settings.
+
+    Child processes must not inherit them: environment values win over a profile's
+    settings file, so one person's keys and data folder would be used for everyone.
+    """
+    env = dict(os.environ)
+    _forget_loaded_settings(env)
+    for key in ("TRAILTRAINING_PROFILE", "TRAILTRAINING_BASE_DIR"):
+        env.pop(key, None)
+    return env
+
+
 def _load_env_file(path: Path) -> None:
     if not path.exists():
         return
@@ -103,7 +126,7 @@ def _load_env_file(path: Path) -> None:
         k, v = line.split("=", 1)
         k = k.strip()
         if k and k not in os.environ:
-            os.environ[k] = _parse_env_value(v)
+            os.environ[k] = _LOADED[k] = _parse_env_value(v)
 
 
 def apply_profile(profile: str) -> str:
@@ -118,8 +141,13 @@ def apply_profile(profile: str) -> str:
     profile = (profile or "default").strip() or "default"
     os.environ["TRAILTRAINING_PROFILE"] = profile
 
+    # Loading a second profile must not keep the first one's settings.
+    _forget_loaded_settings(os.environ)
+    _LOADED.clear()
     _load_env_file(home.settings_file(profile))
     _load_env_file(home.shared_settings_file())
 
-    os.environ.setdefault("TRAILTRAINING_BASE_DIR", str(home.default_data_dir(profile)))
+    if not os.environ.get("TRAILTRAINING_BASE_DIR"):
+        base = str(home.default_data_dir(profile))
+        os.environ["TRAILTRAINING_BASE_DIR"] = _LOADED["TRAILTRAINING_BASE_DIR"] = base
     return profile

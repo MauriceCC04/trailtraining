@@ -46,6 +46,11 @@ SETTINGS: tuple[Setting, ...] = (
         "Goal in your own words (any sport); `goal set` saves a structured version",
     ),
     Setting("TRAILTRAINING_LIFESTYLE_NOTES", "Coaching", "Schedule and access constraints"),
+    Setting(
+        "TRAILTRAINING_TRAINING_CYCLE",
+        "Coaching",
+        "Hard:easy weeks, e.g. 3:1 (detected from your history if unset)",
+    ),
     Setting("TRAILTRAINING_PLAN_DAYS", "Coaching", "7, 14, 21 or 28", default="7"),
     Setting("TRAILTRAINING_PLAN_START", "Coaching", "YYYY-MM-DD, today or tomorrow"),
     Setting("TRAILTRAINING_MAX_HR", "Body", "Max heart rate (bpm)"),

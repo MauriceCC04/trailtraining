@@ -13,7 +13,7 @@ authors = [{ name = "Cameron" }]
 keywords = ["data-pipeline", "strava", "garmin", "etl", "llm-evaluation", "cli"]
 dependencies = [
   "requests>=2.31",
-  "openai>=1.0.0",
+  "openai>=1.66.0",
   "pydantic>=2.8",
 ]
 classifiers = [

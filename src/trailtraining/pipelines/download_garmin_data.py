@@ -117,6 +117,7 @@ def write_config(active_home: Optional[Path] = None) -> None:
         active_cfg.symlink_to(stored_cfg)
     except Exception:
         shutil.copyfile(stored_cfg, active_cfg)
+        os.chmod(active_cfg, 0o600)  # it holds the Garmin password
 
 
 # To download and import all data from Garmin Connect, run:

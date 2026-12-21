@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import date, timedelta
 from typing import Any, Optional
@@ -17,6 +18,7 @@ from trailtraining.util.http_retry import request_with_retry
 
 BASE_URL = os.getenv("INTERVALS_BASE_URL", "https://intervals.icu/api/v1")
 _SESSION = requests.Session()
+log = logging.getLogger(__name__)
 
 
 def _env_str(name: str, default: str = "") -> str:
@@ -183,6 +185,60 @@ def ensure_personal_stub(runtime: Optional[config.RuntimeConfig] = None) -> None
         json.dump(stub, f, indent=2)
 
 
+CHUNK_DAYS = 180
+
+
+def fetch_wellness_range(oldest: str, newest: str) -> list[dict[str, Any]]:
+    """Fetch in blocks, so a long range can't come back cut short without us noticing."""
+    first, last = date.fromisoformat(oldest), date.fromisoformat(newest)
+    by_day: dict[str, dict[str, Any]] = {}
+    start = first
+    while start <= last:
+        end = min(last, start + timedelta(days=CHUNK_DAYS - 1))
+        for row in fetch_wellness(oldest=start.isoformat(), newest=end.isoformat()):
+            record = normalize_to_filtered_sleep(row)
+            by_day[record["calendarDate"]] = record
+        start = end + timedelta(days=1)
+    return [by_day[d] for d in sorted(by_day)]
+
+
+def _newest_date(newest: Optional[str]) -> str:
+    """The end date. A bare NEWEST from the shell is ignored: it silently froze the data."""
+    today = date.today().isoformat()
+    if newest:
+        return newest
+    pinned = _env_str("TRAILTRAINING_WELLNESS_NEWEST")
+    if pinned:
+        if pinned < today:
+            log.warning(
+                "TRAILTRAINING_WELLNESS_NEWEST=%s stops sleep data at that date; "
+                "remove it to get newer days.",
+                pinned,
+            )
+        return pinned
+    if legacy := _env_str("NEWEST"):
+        log.warning("Ignoring NEWEST=%s from your shell; fetching up to today.", legacy)
+    return today
+
+
+def _summary(rows: list[dict[str, Any]], newest: str) -> str:
+    good = [
+        r["calendarDate"]
+        for r in rows
+        if any(r.get(k, -1) > 0 for k in ("sleepTimeSeconds", "restingHeartRate"))
+    ]
+    if not good:
+        return "⚠️  Intervals.icu returned no sleep or resting HR for this period."
+    text = f"Sleep / resting HR: {len(good)} days, latest {good[-1]}"
+    behind = (date.fromisoformat(newest) - date.fromisoformat(good[-1])).days
+    if behind > 3:
+        text = (
+            f"⚠️  {text} ({behind} days old). If newer days show on intervals.icu, check that "
+            "INTERVALS_ATHLETE_ID matches the ID under Settings > Developer Settings."
+        )
+    return text
+
+
 def _validate_ymd(s: str, name: str) -> str:
     s = (s or "").strip()
     try:
@@ -200,12 +256,7 @@ def main(*, oldest: Optional[str] = None, newest: Optional[str] = None) -> None:
     config.ensure_directories(runtime)
     paths = runtime.paths
 
-    newest_raw = (
-        newest
-        or os.getenv("TRAILTRAINING_WELLNESS_NEWEST")
-        or os.getenv("NEWEST")
-        or date.today().isoformat()
-    )
+    newest_raw = _newest_date(newest)
 
     lookback_days = int(os.getenv("TRAILTRAINING_WELLNESS_LOOKBACK_DAYS", "200"))
     oldest_default = (date.today() - timedelta(days=lookback_days)).isoformat()
@@ -226,9 +277,7 @@ def main(*, oldest: Optional[str] = None, newest: Optional[str] = None) -> None:
         )
 
     print(f"Fetching Intervals wellness {oldest_v} -> {newest_v} ...")
-    raw = fetch_wellness(oldest=oldest_v, newest=newest_v)
-    normalized = [normalize_to_filtered_sleep(x) for x in raw]
-    normalized.sort(key=lambda r: r["calendarDate"])
+    normalized = fetch_wellness_range(oldest_v, newest_v)
 
     out = paths.processing_directory / "filtered_sleep.json"
     with open(out, "w", encoding="utf-8") as f:
@@ -236,3 +285,4 @@ def main(*, oldest: Optional[str] = None, newest: Optional[str] = None) -> None:
 
     ensure_personal_stub(runtime)
     print(f"Intervals wellness saved: {out}")
+    print(_summary(normalized, newest_v))

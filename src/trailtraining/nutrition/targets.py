@@ -104,7 +104,7 @@ def day_band(duration_min: float, *, is_rest: bool, is_hard: bool, session_type:
         return "rest"
     if duration_min >= 240:
         return "very_high"
-    if duration_min > 90 or (duration_min >= 60 and (is_hard or session_type == "long")):
+    if duration_min > 90 or (duration_min >= 75 and (is_hard or session_type == "long")):
         return "high"
     if duration_min >= 60 or is_hard:
         return "moderate"
@@ -120,8 +120,15 @@ def session_fueling(duration_min: float, *, is_hard: bool, is_rest: bool) -> Ses
     else:
         fuel.before = "Normal meals; a light snack beforehand if you feel hungry."
 
-    if duration_min < 60:
-        fuel.during_note = "Water as needed; no fuel required."
+    if duration_min < 75:
+        fuel.during_note = (
+            "Water as needed. Optional for the hard part: a small amount of carbs, such as a few "
+            "sips of sports drink."
+            if is_hard and duration_min >= 45
+            else "Water as needed; no fuel required."
+        )
+    elif duration_min <= 90 and not is_hard:
+        fuel.during_note = "Water; up to 30 g carbs/h is optional, useful if you start hungry."
     elif duration_min <= 150:
         fuel.during_carbs_g_per_h = (30, 60)
         fuel.during_fluid_ml_per_h = (400, 800)
@@ -166,8 +173,8 @@ def targets_for_day(
 
     if next_day is not None:
         next_minutes = float(next_day.get("duration_minutes") or 0)
-        if next_minutes >= 150 and band in {"rest", "light", "moderate"}:
-            band = "high"
+        if next_minutes >= 120 and band in {"rest", "light", "moderate"}:
+            band = "high" if next_minutes >= 150 else "moderate"
             notes.append(
                 f"Tomorrow is a {round(next_minutes)}-min session: lean towards carbs at dinner tonight."
             )

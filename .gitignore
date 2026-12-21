@@ -24,7 +24,8 @@ htmlcov/
 
 # IDE
 .idea/
-.vscode/.idea/
+.vscode/
+.claude/
 
 # OS
 .DS_Store

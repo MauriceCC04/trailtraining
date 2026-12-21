@@ -120,6 +120,11 @@ def render_profile(values: dict[str, str]) -> str:
 
 def _write_private(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():  # `init --force`: keep the old keys recoverable
+        backup = path.with_name(path.name + ".bak")
+        path.replace(backup)
+        os.chmod(backup, 0o600)
+        print(f"Your previous settings are in {backup}")
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)

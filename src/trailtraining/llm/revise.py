@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -13,7 +14,7 @@ from trailtraining.llm.constraints import _extract_effective_constraints
 from trailtraining.llm.defaults import DEFAULT_GENERATION_MODEL, DEFAULT_SOFT_EVAL_MODEL
 from trailtraining.llm.eval import _load_rollups_near
 from trailtraining.llm.guardrails import apply_eval_coach_guardrails
-from trailtraining.llm.presets import _multiweek_addendum
+from trailtraining.llm.presets import _WORKOUT_QUALITY, _multiweek_addendum
 from trailtraining.llm.rubrics import _normalize_style, default_primary_goal_for_style
 from trailtraining.llm.schemas import TRAINING_PLAN_SCHEMA, ensure_training_plan_shape
 from trailtraining.llm.shared import (
@@ -26,6 +27,7 @@ from trailtraining.llm.shared import (
     training_plan_to_text,
 )
 from trailtraining.llm.soft_eval import SoftEvalConfig, compare_plans
+from trailtraining.util.errors import ArtifactError
 from trailtraining.util.state import (
     EVAL_REPORT_HINT,
     PLAN_HINT,
@@ -144,6 +146,7 @@ def _build_revise_prompt(
     style: str,
     primary_goal: str,
     lifestyle_notes: str,
+    rollups: Optional[dict[str, Any]] = None,
 ) -> str:
     plan_days: int = int((plan_obj.get("meta") or {}).get("plan_days") or 7)
 
@@ -152,6 +155,16 @@ def _build_revise_prompt(
     from trailtraining.llm.presets import sport_notes
 
     brief = goal_brief_lines(goals_for(primary_goal), plan_days=plan_days)
+    from trailtraining.metrics.load_pattern import pattern_prompt_lines
+
+    effective = _extract_effective_constraints(plan_obj)
+    main_goal = goals_for(primary_goal).main()
+    pattern = pattern_prompt_lines(
+        rollups,
+        allowed_hours=effective.allowed_week1_hours if effective else None,
+        plan_days=plan_days,
+        budget_hours=main_goal.weekly_hours if main_goal else None,
+    )
     multiweek_note: list[str] = []
     if plan_days > 7:
         multiweek_note = [
@@ -177,7 +190,9 @@ def _build_revise_prompt(
             f"Plan duration: {plan_days} days",
             "",
             *brief,
+            *pattern,
             sport_notes(style),
+            _WORKOUT_QUALITY,
             "",
             "## Non-negotiable rules",
             "- Return JSON only.",
@@ -197,7 +212,7 @@ def _build_revise_prompt(
             *multiweek_note,
             *_summarize_eval_targets(report_obj),
             "## Original training plan JSON",
-            _safe_json_snippet(plan_obj, max_chars=80_000),
+            _safe_json_snippet(plan_obj, max_chars=120_000),
             "",
             "## Eval report JSON",
             _safe_json_snippet(report_obj, max_chars=80_000),
@@ -214,6 +229,27 @@ def _apply_lifestyle_notes(plan_obj: dict[str, Any], lifestyle_notes: str) -> No
     if isinstance(meta, dict):
         meta["lifestyle_notes"] = notes
         plan_obj["meta"] = meta
+
+
+def _keep_plan_identity(original: dict[str, Any], revised: dict[str, Any]) -> None:
+    """A revision changes sessions, not when the plan runs or what it's for."""
+    old_days = (original.get("plan") or {}).get("days") or []
+    new_days = (revised.get("plan") or {}).get("days") or []
+    if len(old_days) != len(new_days):
+        raise ArtifactError(
+            message=f"The revised plan has {len(new_days)} days instead of {len(old_days)}.",
+            hint="Nothing was changed. Run `revise-plan` again, or try another --model.",
+        )
+    for old, new in zip(old_days, new_days, strict=True):
+        new["date"] = str(old.get("date"))[:10]
+    meta, old_meta = revised.get("meta"), original.get("meta") or {}
+    if isinstance(meta, dict):
+        for key in ("today", "plan_start"):
+            if old_meta.get(key) is not None:
+                meta[key] = str(old_meta[key])[:10]
+        for key in ("plan_days", "style"):
+            if old_meta.get(key) is not None:
+                meta[key] = old_meta[key]
 
 
 def _apply_guardrails_compat(
@@ -359,6 +395,14 @@ def run_revise_plan(
         report_p, EvaluationReportArtifact, what="evaluation report", hint=EVAL_REPORT_HINT
     ).model_dump(mode="python")
 
+    with contextlib.suppress(OSError):
+        if report_p.stat().st_mtime + 1 < plan_p.stat().st_mtime:
+            log.warning(
+                "%s is older than the plan, so its feedback may be about a previous plan. "
+                "Run `trailtraining eval-coach --soft-eval` first.",
+                report_p.name,
+            )
+
     style = _normalize_style((plan_obj.get("meta") or {}).get("style"))
     primary_goal = (
         str(cfg.primary_goal or "").strip()
@@ -377,6 +421,7 @@ def run_revise_plan(
         style=style,
         primary_goal=primary_goal,
         lifestyle_notes=lifestyle_notes,
+        rollups=_load_rollups_near(plan_p, rollups_path),
     )
 
     kwargs: dict[str, Any] = {
@@ -435,6 +480,7 @@ def run_revise_plan(
             "Refusing to save an unchanged revised-plan artifact."
         )
 
+    _keep_plan_identity(plan_obj, obj)
     apply_primary_goal(obj, primary_goal)
     _apply_lifestyle_notes(obj, lifestyle_notes)
 
@@ -493,14 +539,19 @@ def _run_auto_reeval(
     original_report_obj: dict[str, Any],
     rollups_path: Optional[str],
 ) -> None:
+    from trailtraining.llm.constraints import constraint_config_from_env
     from trailtraining.llm.eval import evaluate_training_plan_quality_file
 
-    original_score = float(original_report_obj.get("score", 0))
+    # "score" includes the AI review when there was one; compare like with like.
+    original_score = float(
+        original_report_obj.get("deterministic_score") or original_report_obj.get("score") or 0
+    )
 
     try:
         revised_report, _ = evaluate_training_plan_quality_file(
             str(revised_plan_path),
             rollups_path=rollups_path,
+            cfg=constraint_config_from_env(),
         )
     except Exception as exc:
         log.warning("Auto-reeval failed: %s", exc)

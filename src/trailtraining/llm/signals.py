@@ -46,8 +46,8 @@ def _sleep_int(day_obj: dict[str, Any], key: str) -> Optional[int]:
     if not isinstance(sleep, dict):
         return None
     v = sleep.get(key)
-    # Treat -1 as missing (per prompts)
-    if isinstance(v, (int, float)) and int(v) != -1:
+    # -1 (and 0) mean the watch had no reading
+    if isinstance(v, (int, float)) and v > 0:
         return int(v)
     return None
 
@@ -282,6 +282,24 @@ def build_signal_registry(
             windows = _as_dict(rollups.get("windows"))
             w7 = _as_dict(windows.get("7"))
             w28 = _as_dict(windows.get("28"))
+
+            pattern = _as_dict(rollups.get("load_pattern"))
+            for key, unit in (
+                ("hard_week_hours", "h"),
+                ("hard_week_km", "km"),
+                ("hard_week_climb_m", "m"),
+                ("longest_session_h", "h"),
+                ("easy_weeks_in_a_row", "weeks"),
+                ("cycle", "hard:easy weeks"),
+            ):
+                if pattern.get(key) is not None:
+                    add(
+                        f"load.pattern.{key}",
+                        pattern[key],
+                        f"combined_rollups.json:load_pattern.{key}",
+                        "last 12 finished weeks",
+                        unit,
+                    )
 
             if w7:
                 acts = _as_dict(w7.get("activities"))

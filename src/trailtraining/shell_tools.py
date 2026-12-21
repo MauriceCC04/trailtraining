@@ -119,6 +119,12 @@ def _executable() -> str:
     )
 
 
+def _home_override() -> dict[str, str]:
+    """Scheduled runs don't see the shell, so pass on a custom TrailTraining folder."""
+    raw = (os.environ.get("TRAILTRAINING_HOME") or "").strip()
+    return {"TRAILTRAINING_HOME": str(Path(raw).expanduser().resolve())} if raw else {}
+
+
 def _label(profile: str) -> str:
     return f"com.trailtraining.{profile}.daily"
 
@@ -162,7 +168,10 @@ def install_schedule(profile: str, at: str, *, log_dir: Path, all_profiles: bool
             "StartCalendarInterval": {"Hour": hour, "Minute": minute},
             "StandardOutPath": str(log_dir / "schedule.log"),
             "StandardErrorPath": str(log_dir / "schedule.log"),
-            "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+            "EnvironmentVariables": {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                **_home_override(),
+            },
             "RunAtLoad": False,
         }
         with path.open("wb") as f:
@@ -188,12 +197,13 @@ def install_schedule(profile: str, at: str, *, log_dir: Path, all_profiles: bool
         marker = f"# trailtraining:{profile}"
         line = (
             f"{minute} {hour} * * * "
+            + "".join(f"{k}={_shell_quote(v)} " for k, v in _home_override().items())
             + " ".join(_shell_quote(c) for c in command)
             + f" >> {_shell_quote(str(log_dir / 'schedule.log'))} 2>&1 {marker}"
         )
         existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True, check=False)
         kept = (
-            [ln for ln in existing.stdout.splitlines() if marker not in ln]
+            [ln for ln in existing.stdout.splitlines() if not ln.endswith(marker)]
             if existing.returncode == 0
             else []
         )
@@ -223,9 +233,11 @@ def remove_schedule(profile: str) -> str:
     if shutil.which("crontab"):
         marker = f"# trailtraining:{profile}"
         existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True, check=False)
-        if existing.returncode != 0 or marker not in existing.stdout:
+        if existing.returncode != 0 or not any(
+            ln.endswith(marker) for ln in existing.stdout.splitlines()
+        ):
             return "No daily sync is scheduled."
-        kept = [ln for ln in existing.stdout.splitlines() if marker not in ln]
+        kept = [ln for ln in existing.stdout.splitlines() if not ln.endswith(marker)]
         subprocess.run(["crontab", "-"], input="\n".join(kept) + "\n", text=True, check=True)
         return "Daily sync removed."
     return "No daily sync is scheduled."
@@ -244,7 +256,7 @@ def schedule_status(profile: str) -> Optional[str]:
         marker = f"# trailtraining:{profile}"
         existing = subprocess.run(["crontab", "-l"], capture_output=True, text=True, check=False)
         for line in existing.stdout.splitlines():
-            if marker in line:
+            if line.endswith(marker):
                 minute, hour = line.split()[:2]
                 return f"Daily at {int(hour):02d}:{int(minute):02d} (crontab)"
     return None

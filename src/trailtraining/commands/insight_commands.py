@@ -147,7 +147,7 @@ def _render_fuel(targets: dict[str, Any], show_days: int) -> str:
 
     race = targets.get("race_fueling")
     if race:
-        lines.append(f"\nRace {race['race_date']}")
+        lines.append(f"\n{race.get('name') or 'Race'} {race['race_date']}")
         hours = race.get("expected_hours")
         if hours:
             lines.append(f"  Expected time: ~{hours:g} h ({race['expected_hours_source']})")
@@ -192,6 +192,7 @@ def cmd_fuel(args: argparse.Namespace) -> None:
 def _fetch_latest(verbose: bool) -> Optional[str]:
     """Run the data pipeline for the configured provider. Returns a warning or None."""
     from trailtraining.data.strava import default_token_path
+    from trailtraining.pipelines.strava import NO_SIGN_IN_ENV
     from trailtraining.providers import resolve_wellness_provider
     from trailtraining.util.errors import TrailTrainingError
 
@@ -201,6 +202,8 @@ def _fetch_latest(verbose: bool) -> Optional[str]:
 
     buffer = io.StringIO()
     target = sys.stdout if verbose else buffer
+    previous = os.environ.get(NO_SIGN_IN_ENV)
+    os.environ[NO_SIGN_IN_ENV] = "1"
     try:
         provider = resolve_wellness_provider().provider
         with contextlib.redirect_stdout(target):
@@ -216,6 +219,11 @@ def _fetch_latest(verbose: bool) -> Optional[str]:
         return f"Couldn't fetch new data ({err.message}); using what's already saved."
     except Exception as err:  # network hiccups shouldn't block the brief
         return f"Couldn't fetch new data ({type(err).__name__}: {err}); using what's already saved."
+    finally:
+        if previous is None:
+            os.environ.pop(NO_SIGN_IN_ENV, None)
+        else:
+            os.environ[NO_SIGN_IN_ENV] = previous
     return None
 
 
@@ -365,8 +373,12 @@ def _notify(title: str, message: str) -> None:
 
     try:
         if sys.platform == "darwin" and shutil.which("osascript"):
-            script = f"display notification {json.dumps(message)} with title {json.dumps(title)}"
-            subprocess.run(["osascript", "-e", script], check=False, timeout=10)
+            # AppleScript doesn't know \\uXXXX escapes, so keep characters like "·" as they are.
+            quoted = [json.dumps(t, ensure_ascii=False) for t in (message, title)]
+            script = f"display notification {quoted[0]} with title {quoted[1]}"
+            subprocess.run(
+                ["osascript", "-e", script], check=False, timeout=10, capture_output=True
+            )
         elif shutil.which("notify-send"):
             subprocess.run(["notify-send", title, message], check=False, timeout=10)
     except Exception:  # pragma: no cover - platform dependent
