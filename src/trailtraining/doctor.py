@@ -187,11 +187,38 @@ def _check_ai(r: _Report) -> bool:
     r.ok("Plan model", coach_cfg.model)
     r.ok("Evaluation model", SoftEvalConfig.from_env().model)
     r.ok("Plan length", f"{coach_cfg.plan_days} days")
-    if (os.getenv("TRAILTRAINING_PRIMARY_GOAL") or "").strip():
-        r.ok("Goal", coach_cfg.primary_goal)
-    else:
-        r.warn("TRAILTRAINING_PRIMARY_GOAL not set", "plans will use a generic goal")
+    _check_goals(r)
     return has_key
+
+
+def _check_goals(r: _Report) -> None:
+    from trailtraining import sports
+    from trailtraining.goal import active_goals
+
+    profile = os.getenv("TRAILTRAINING_PROFILE", "default")
+    cmd = "trailtraining" if profile == "default" else f"trailtraining --profile {profile}"
+    goals = active_goals()
+    main = goals.main()
+    if not goals:
+        r.warn("No goal set", f'plans use a generic goal; set one with `{cmd} goal set "..."`')
+        return
+    if main is None:
+        r.warn(
+            "All goals are in the past",
+            f'set a new one with `{cmd} goal set "..."`',
+        )
+        return
+    where = "goals.json" if goals.source == "file" else "TRAILTRAINING_PRIMARY_GOAL"
+    r.ok("Goal", f"{main.summary()} [{where}]")
+    r.ok("Coach profile", sports.get_profile(main.profile).name)
+    others = len(goals.upcoming()) - 1
+    if others > 0:
+        r.ok("Other goals", f"{others} more (see `{cmd} goal show`)")
+    if goals.source == "settings":
+        r.warn(
+            "Goal read from free text",
+            f'`{cmd} goal set "..."` lets the AI structure it (sports, date, legs, time budget)',
+        )
 
 
 def _check_effort_model(r: _Report, prompting: Path, fetch_cmd: str) -> None:

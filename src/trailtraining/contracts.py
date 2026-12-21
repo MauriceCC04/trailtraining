@@ -136,9 +136,11 @@ class PlanDay(StrictModel):
         "tempo",
         "intervals",
         "hills",
+        "skills",
         "strength",
         "cross",
     ]
+    sport: str = ""
     is_rest_day: bool
     is_hard_day: bool
     duration_minutes: int = Field(ge=0, le=420)
@@ -212,9 +214,11 @@ class MachinePlanDay(StrictModel):
         "tempo",
         "intervals",
         "hills",
+        "skills",
         "strength",
         "cross",
     ]
+    sport: str = ""
     is_rest_day: bool
     is_hard_day: bool
     duration_minutes: int = Field(ge=0, le=420)

@@ -169,7 +169,7 @@ def build_status_report(
     *,
     today: Optional[date] = None,
     plan: Optional[dict[str, Any]] = None,
-    goal: str = "",
+    goal: Any = "",
     weeks: int = WEEKS,
 ) -> dict[str, Any]:
     from trailtraining.analysis.adherence import build_adherence
@@ -364,5 +364,5 @@ def build_status_report(
         "weeks": week_rows,
         "flags": flags,
         "adherence": build_adherence(plan, combined),
-        "race": build_race_readiness(goal, combined, today=calendar.today) if goal else None,
+        "race": build_race_readiness(goal, combined, today=calendar.today),
     }

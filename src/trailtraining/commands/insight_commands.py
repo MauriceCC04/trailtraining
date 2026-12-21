@@ -41,7 +41,8 @@ def load_combined(prompting_dir: Path) -> list[dict[str, Any]]:
 
 
 def _goal() -> str:
-    return (os.getenv("TRAILTRAINING_PRIMARY_GOAL") or "").strip()
+    """Empty means "the profile's goals" (goals.json, else TRAILTRAINING_PRIMARY_GOAL)."""
+    return ""
 
 
 # --- status -------------------------------------------------------------------
@@ -282,11 +283,18 @@ def build_today_brief(
         f"Readiness {readiness.get('score', 0):.0f}/100 ({readiness.get('status', '?')}) · "
         f"overreach risk {risk.get('score', 0):.0f}/100 ({risk.get('level', '?')})"
     )
+    race = report.get("race")
+    if race:
+        lines.append(
+            f"Goal: {race.get('name') or 'event'} in {race['days_to_race']} days ({race['phase']} phase)"
+        )
     if today_day:
+        sport = str(today_day.get("sport") or "")
+        sport = f"{sport} " if sport and sport != "rest" else ""
         kind = (
             "Rest day"
             if today_day.get("is_rest_day")
-            else (f"{today_day.get('session_type')} {today_day.get('duration_minutes')} min")
+            else (f"{sport}{today_day.get('session_type')} {today_day.get('duration_minutes')} min")
         )
         lines.append(f"Today: {kind} - {today_day.get('title', '')}".rstrip(" -"))
         workout = str(today_day.get("workout") or "").strip()
@@ -341,6 +349,11 @@ def build_today_brief(
         "tomorrow": tomorrow_day,
         "fuel": fuel_by_date.get(today.isoformat()),
         "flags": report.get("flags"),
+        "goal_event": (
+            {k: race.get(k) for k in ("name", "race_date", "days_to_race", "phase")}
+            if race
+            else None
+        ),
     }
     return "\n".join(lines), summary
 

@@ -19,13 +19,11 @@ supplement advice. These are general guidelines, not medical advice.
 from __future__ import annotations
 
 import os
-import statistics
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 from typing import Any, Optional
 
-from trailtraining.analysis.labels import RUN_SPORTS
 from trailtraining.analysis.wellness import latest_weight_kg
 from trailtraining.util.dates import _as_date
 
@@ -192,32 +190,10 @@ def targets_for_day(
 
 
 def estimate_race_hours(race: Mapping[str, Any], combined: list[dict[str, Any]]) -> Optional[float]:
-    """Rough finish-time estimate from recent runs (1 km of effort per 100 m climbed).
+    """Rough finish-time estimate from recent sessions in the event's sport(s)."""
+    from trailtraining.analysis.race import estimate_event_hours
 
-    Uses the median "effort pace" of recent runs, slowed with Riegel's exponent
-    for longer distances. Clearly a rough estimate.
-    """
-    distance = race.get("distance_km")
-    if not isinstance(distance, (int, float)) or distance <= 0:
-        return None
-    gain = float(race.get("elevation_m") or 0)
-    race_effort_km = float(distance) + gain / 100.0
-
-    paces: list[tuple[float, float]] = []  # (effort_km, hours)
-    for day in combined[-56:]:
-        for a in day.get("activities") or []:
-            if not isinstance(a, dict) or a.get("sport_type", a.get("type")) not in RUN_SPORTS:
-                continue
-            km = float(a.get("distance") or 0) / 1000.0
-            hours = float(a.get("moving_time") or 0) / 3600.0
-            if km >= 5 and hours > 0:
-                paces.append((km + float(a.get("total_elevation_gain") or 0) / 100.0, hours))
-    if len(paces) < 3:
-        return None
-    ref_km, ref_h = max(paces, key=lambda p: p[0])  # longest recent effort as reference
-    median_pace = statistics.median(h / k for k, h in paces)
-    ref_h = max(ref_h, float(median_pace) * ref_km)
-    return float(round(ref_h * (race_effort_km / ref_km) ** 1.06, 1))
+    return estimate_event_hours(dict(race), combined)[0]
 
 
 def race_fueling(
@@ -230,15 +206,17 @@ def race_fueling(
     if not race or not race.get("race_date"):
         return None
     env = os.environ if env is None else env
+    from trailtraining.analysis.race import estimate_event_hours
+
     hours = _env_float(env, "TRAILTRAINING_RACE_HOURS")
-    source = "profile" if hours else "estimated from recent runs"
+    source = "profile"
     if hours is None:
-        hours = estimate_race_hours(race, combined)
-    if hours is None:
-        source = "unknown"
+        hours, source = estimate_event_hours(dict(race), combined)
 
     plan: dict[str, Any] = {
         "race_date": race.get("race_date"),
+        "name": race.get("name"),
+        "sports": race.get("sports") or [],
         "distance_km": race.get("distance_km"),
         "elevation_m": race.get("elevation_m"),
         "expected_hours": hours,
@@ -249,10 +227,15 @@ def race_fueling(
         ),
         "race_morning": "1-4 g/kg carbs 1-4 h before the start; familiar foods only.",
         "notes": [
-            "Nothing new on race day: rehearse the plan on long runs.",
+            "Nothing new on race day: rehearse the plan on long training sessions.",
             "Plan for aid-station spacing and carry enough between them.",
         ],
     }
+    if "swim" in (race.get("sports") or []):
+        plan["notes"].append(
+            "You can't eat while swimming: fuel before the start and, in multisport events, "
+            "from the first part of the bike or run."
+        )
     if hours is not None:
         carbs_h = (30, 60) if hours <= 2.5 else (60, 90)
         plan["during_carbs_g_per_h"] = carbs_h
@@ -268,11 +251,12 @@ def build_nutrition_targets(
     plan: Optional[dict[str, Any]],
     combined: list[dict[str, Any]],
     *,
-    goal: str = "",
+    goal: Any = "",
     today: Optional[date] = None,
     env: Optional[Mapping[str, str]] = None,
 ) -> dict[str, Any]:
-    from trailtraining.analysis.race import parse_race_goal
+    from trailtraining.analysis.race import race_info
+    from trailtraining.goal import goals_for
 
     env = os.environ if env is None else env
     today = today or date.today()
@@ -290,7 +274,7 @@ def build_nutrition_targets(
         nxt = by_date.get(((_as_date(d.get("date")) or today) + timedelta(days=1)).isoformat())
         days.append(asdict(targets_for_day(d, weight=weight, next_day=nxt)))
 
-    race = parse_race_goal(goal, today=today) if goal else {}
+    race = race_info(goals_for(goal, today=today).focus_event(today), today=today)
     return {
         "generated_for": today.isoformat(),
         "weight_kg": weight,

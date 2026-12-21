@@ -87,8 +87,7 @@ def test_cmd_coach_builds_config_and_prints_saved_files(monkeypatch, tmp_path, c
         return "coach output", str(out_path)
 
     monkeypatch.setattr(lc, "_run", lambda func: func())
-    monkeypatch.setattr(lc, "default_primary_goal_for_style", lambda style: f"default-{style}")
-    monkeypatch.setenv("TRAILTRAINING_PRIMARY_GOAL", "env-goal")
+    monkeypatch.setenv("TRAILTRAINING_PRIMARY_GOAL", "50k trail race on 2099-05-15")
     install_module(
         monkeypatch,
         llm_pkg,
@@ -123,8 +122,10 @@ def test_cmd_coach_builds_config_and_prints_saved_files(monkeypatch, tmp_path, c
     assert captured["prompt"] == "training-plan"
     assert captured["cfg"].model == "base-model"
     assert captured["cfg"].temperature == 0.2
-    assert captured["cfg"].style == "trailrunning"
-    assert captured["cfg"].primary_goal == "env-goal"
+    # The sport profile and the one-line goal come from the (parsed) goal.
+    assert captured["cfg"].style == "trail"
+    assert "2099-05-15" in captured["cfg"].primary_goal
+    assert "50 km" in captured["cfg"].primary_goal
 
 
 def test_cmd_eval_coach_prints_report_and_exits_zero(monkeypatch, tmp_path, capsys):

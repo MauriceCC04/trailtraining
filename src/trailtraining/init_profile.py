@@ -230,10 +230,11 @@ def collect_values(
     else:
         values["OPENROUTER_API_KEY"] = _ask(secret_fn, "  OpenRouter API key (hidden)")
     values["TRAILTRAINING_PRIMARY_GOAL"] = _ask(
-        input_fn, "  Goal, e.g. '50k trail race, 2500m, on 2027-05-15'"
+        input_fn,
+        "  Goal in your own words, any sport, e.g. 'Gran fondo 160 km, June 2027, 8 h/week'",
     )
     values["TRAILTRAINING_LIFESTYLE_NOTES"] = _ask(
-        input_fn, "  Schedule constraints, e.g. 'Weekdays road only; long run Saturday'"
+        input_fn, "  Schedule constraints, e.g. 'Weekdays indoor only; long session Saturday'"
     )
     values["TRAILTRAINING_PLAN_DAYS"] = _ask(
         input_fn, "  Plan length in days", default="7", validate=_choice(PLAN_DAY_CHOICES)
@@ -285,6 +286,8 @@ def run_init(
         else "run-all"
     )
     print(f"  {cmd} {fetch}")
+    if not values.get("TRAILTRAINING_PRIMARY_GOAL"):
+        print(f'  {cmd} goal set "..."   # what you are training for, in your own words')
     others = [p.name for p in home.list_profiles() if p.name != profile]
     if others:
         print(

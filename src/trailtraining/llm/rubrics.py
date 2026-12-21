@@ -4,17 +4,25 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from trailtraining import sports
+
+# Kept for older callers; new code uses trailtraining.goal.default_goal_line.
 DEFAULT_PRIMARY_GOAL_BY_STYLE = {
     "trailrunning": "to become a faster trail runner",
+    "trail": "to become a faster trail runner",
     "triathlon": "to become a faster triathlete",
 }
 
-DEFAULT_PRIMARY_GOAL = DEFAULT_PRIMARY_GOAL_BY_STYLE["trailrunning"]
+DEFAULT_PRIMARY_GOAL = "to become a fitter, healthier endurance athlete"
 
 
 def default_primary_goal_for_style(style: str | None) -> str:
     s = (style or "").strip().lower()
-    return DEFAULT_PRIMARY_GOAL_BY_STYLE.get(s, "to become a faster endurance athlete")
+    if s in DEFAULT_PRIMARY_GOAL_BY_STYLE:
+        return DEFAULT_PRIMARY_GOAL_BY_STYLE[s]
+    from trailtraining.goal import default_goal_line
+
+    return default_goal_line(sports.normalize_profile_id(s))
 
 
 @dataclass(frozen=True)
@@ -82,310 +90,196 @@ _BASE_RUBRIC_META: tuple[dict[str, Any], ...] = (
     },
 )
 
-_STYLE_MARKERS: dict[str, dict[str, tuple[MarkerDefinition, ...]]] = {
-    "trailrunning": {
-        "goal_alignment": (
-            MarkerDefinition(
-                marker_id="goal_specificity",
-                label="Goal specificity",
-                description="The plan clearly targets becoming a faster trail runner.",
-            ),
-            MarkerDefinition(
-                marker_id="trail_specificity",
-                label="Trail specificity",
-                description=(
-                    "The sessions reflect trail-running demands such as aerobic durability, climbing, "
-                    "terrain handling, or durability work when appropriate."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="progression_fit",
-                label="Progression fit",
-                description="The week moves the athlete forward without obvious mismatch to the goal.",
-            ),
-            MarkerDefinition(
-                marker_id="non_competing_focus",
-                label="Non-competing focus",
-                description="Extra sessions support the main goal rather than distracting from it.",
-                failure_condition=(
-                    "More than one non-running session per week without a stated rationale "
-                    "connecting it to the trail goal."
-                ),
-            ),
+
+def _m(marker_id: str, label: str, description: str, failure: str = "") -> MarkerDefinition:
+    return MarkerDefinition(marker_id, label, description, failure)
+
+
+_MULTISPORT_PROFILES = {"triathlon", "multisport"}
+
+
+def _markers_for(
+    profile: sports.SportProfile, primary_goal: str
+) -> dict[str, tuple[MarkerDefinition, ...]]:
+    """Markers for one sport profile. Marker ids are stable; descriptions follow the goal."""
+    goal = primary_goal.strip() or "the athlete's stated goal"
+    multi = profile.id in _MULTISPORT_PROFILES
+    specific = tuple(_m(mid, label, desc) for mid, label, desc in profile.specificity_markers)
+    cross_rule = profile.cross_training_rule or (
+        "Several sessions outside the goal's sports without a stated reason connecting them to "
+        "the goal."
+    )
+    goal_alignment = (
+        _m(
+            "goal_specificity",
+            "Goal specificity",
+            f"The plan clearly targets the athlete's goal ({goal}) and the event's demands "
+            f"({', '.join(profile.demands)}), not a template for another sport or distance.",
         ),
-        "plan_coherence": (
-            MarkerDefinition(
-                marker_id="hard_easy_spacing",
-                label="Hard/easy spacing",
-                description="Hard sessions are spaced sensibly with recovery around them.",
-            ),
-            MarkerDefinition(
-                marker_id="weekly_totals_arithmetic",
-                label="Weekly totals arithmetic",
-                description=(
-                    "The sum of individual session durations matches the stated weekly_totals "
-                    "planned_moving_time_hours within a reasonable tolerance."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="session_type_purpose_alignment",
-                label="Session type/purpose alignment",
-                description=(
-                    "Each session's type and workout description match the stated purpose for "
-                    "that day — e.g. a session labelled 'easy' should not have an interval workout."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="workout_purpose_fit",
-                label="Workout-purpose fit",
-                description="Each workout description matches the stated purpose.",
-            ),
-            MarkerDefinition(
-                marker_id="load_progression_logic",
-                label="Load progression logic",
-                description="The load and emphasis across the week feel plausible and coherent.",
-                failure_condition=(
-                    "Planned week 1 volume is more than 15% above last 7 days without explicit "
-                    "justification in the plan narrative."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="week_coherence",
-                label="Week coherence (score last)",
-                description=(
-                    "Given all individual sessions, does the week make sense as a unit — not just "
-                    "per-session, but in terms of how fatigue accumulates and whether the hard/easy "
-                    "pattern holds up end-to-end."
-                ),
-            ),
+        *specific,
+        _m(
+            "progression_fit",
+            "Progression fit",
+            "The week moves the athlete forward for the goal's phase without obvious mismatch.",
         ),
-        "explanation_quality": (
-            MarkerDefinition(
-                marker_id="specificity",
-                label="Specificity",
-                description="The explanation uses specific plan details and context, not boilerplate.",
-            ),
-            MarkerDefinition(
-                marker_id="actionable_reasoning",
-                label="Actionable reasoning",
-                description="The athlete can understand why the plan is structured this way.",
-            ),
-            MarkerDefinition(
-                marker_id="non_generic_language",
-                label="Non-generic language",
-                description="The language avoids bland motivational filler and generic advice.",
-            ),
-            MarkerDefinition(
-                marker_id="useful_day_purposes",
-                label="Useful day purposes",
-                description="Day-level purposes explain what each session is doing for the athlete.",
-            ),
+        _m(
+            "non_competing_focus",
+            "Non-competing focus",
+            "Extra sessions support the main goal rather than distracting from it.",
+            cross_rule,
         ),
-        "caution_proportionality": (
-            MarkerDefinition(
-                marker_id="risk_context_match",
-                label="Risk-context match",
-                description="Warnings match the actual context instead of overreacting or underreacting.",
-            ),
-            MarkerDefinition(
-                marker_id="missing_data_acknowledgment",
-                label="Missing data acknowledgment",
-                description=(
-                    "The plan explicitly acknowledges when recovery signals (sleep, HRV, RHR) "
-                    "are missing or sparse rather than silently omitting them."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="missing_data_behavioral_response",
-                label="Missing data behavioral response",
-                description=(
-                    "When data is missing, the plan adjusts its prescriptions conservatively "
-                    "rather than proceeding as if full telemetry were present."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="caution_tone",
-                label="Caution tone",
-                description="The tone is calm and proportionate rather than alarmist or dismissive.",
-            ),
+    )
+    plan_coherence = [
+        _m(
+            "hard_easy_spacing",
+            "Hard/easy spacing",
+            "Hard sessions are spaced sensibly with recovery around them"
+            + (" across disciplines." if multi else "."),
         ),
-        "actionability": (
-            MarkerDefinition(
-                marker_id="session_clarity",
-                label="Session clarity",
-                description="Sessions are concrete enough to execute.",
-            ),
-            MarkerDefinition(
-                marker_id="followability",
-                label="Followability",
-                description="The week is practical to follow from day to day.",
-            ),
-            MarkerDefinition(
-                marker_id="recovery_integration",
-                label="Recovery integration",
-                description="Recovery actions are useful and connected to the week.",
-            ),
+        _m(
+            "weekly_totals_arithmetic",
+            "Weekly totals arithmetic",
+            "The sum of individual session durations matches the stated weekly_totals "
+            "planned_moving_time_hours within a reasonable tolerance.",
         ),
-    },
-    "triathlon": {
-        "goal_alignment": (
-            MarkerDefinition(
-                marker_id="goal_specificity",
-                label="Goal specificity",
-                description="The plan clearly targets becoming a faster triathlete.",
-            ),
-            MarkerDefinition(
-                marker_id="discipline_balance",
-                label="Discipline balance",
-                description=(
-                    "The plan balances swim, bike, and run appropriately for a broad triathlon goal "
-                    "instead of collapsing into run-only fitness."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="triathlon_specificity",
-                label="Triathlon specificity",
-                description=(
-                    "The sessions reflect triathlon demands such as cross-discipline endurance, "
-                    "race-specific distribution, and sensible use of bricks when appropriate."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="non_competing_focus",
-                label="Non-competing focus",
-                description="Extra sessions support the main goal rather than distracting from it.",
-                failure_condition=(
-                    "Non-swim/bike/run sessions included without a stated recovery or "
-                    "complementary rationale connecting them to triathlon performance."
-                ),
-            ),
+        _m(
+            "session_type_purpose_alignment",
+            "Session type/purpose alignment",
+            "Each session's sport, type and workout description match the stated purpose for "
+            "that day — e.g. a session labelled 'easy' should not have an interval workout.",
         ),
-        "plan_coherence": (
-            MarkerDefinition(
-                marker_id="hard_easy_spacing",
-                label="Hard/easy spacing",
-                description=(
-                    "Hard sessions are spaced sensibly with recovery around them across disciplines."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="discipline_distribution",
-                label="Discipline distribution",
-                description=(
-                    "Swim, bike, and run stress are distributed in a coherent way across the week."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="workout_purpose_fit",
-                label="Workout-purpose fit",
-                description="Each workout description matches the stated purpose.",
-            ),
-            MarkerDefinition(
-                marker_id="load_progression_logic",
-                label="Load progression logic",
-                description="The load and emphasis across the week feel plausible and coherent.",
-                failure_condition=(
-                    "Planned week 1 volume is more than 15% above last 7 days without explicit "
-                    "justification in the plan narrative."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="week_coherence",
-                label="Week coherence (score last)",
-                description=(
-                    "Given all individual sessions, does the week make sense as a unit across "
-                    "all three disciplines — in terms of cumulative fatigue and the overall "
-                    "hard/easy pattern end-to-end."
-                ),
-            ),
+        _m(
+            "workout_purpose_fit",
+            "Workout-purpose fit",
+            "Each workout description matches the stated purpose.",
         ),
-        "explanation_quality": (
-            MarkerDefinition(
-                marker_id="specificity",
-                label="Specificity",
-                description="The explanation uses specific plan details and context, not boilerplate.",
-            ),
-            MarkerDefinition(
-                marker_id="discipline_reasoning",
-                label="Discipline reasoning",
-                description=(
-                    "The plan explains why swim, bike, and run work are included and how they "
-                    "fit together."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="non_generic_language",
-                label="Non-generic language",
-                description="The language avoids bland motivational filler and generic advice.",
-            ),
-            MarkerDefinition(
-                marker_id="useful_day_purposes",
-                label="Useful day purposes",
-                description="Day-level purposes explain what each session is doing for the athlete.",
-            ),
+        _m(
+            "load_progression_logic",
+            "Load progression logic",
+            "The load and emphasis across the week feel plausible and coherent.",
+            "Planned week 1 volume is more than 15% above last 7 days without explicit "
+            "justification in the plan narrative.",
         ),
-        "caution_proportionality": (
-            MarkerDefinition(
-                marker_id="risk_context_match",
-                label="Risk-context match",
-                description="Warnings match the actual context instead of overreacting or underreacting.",
-            ),
-            MarkerDefinition(
-                marker_id="cross_discipline_load_awareness",
-                label="Cross-discipline load awareness",
-                description=(
-                    "Cautions reflect total stress across swim, bike, and run rather than only "
-                    "one modality."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="missing_data_acknowledgment",
-                label="Missing data acknowledgment",
-                description=(
-                    "The plan explicitly acknowledges when recovery signals (sleep, HRV, RHR) "
-                    "are missing or sparse."
-                ),
-            ),
-            MarkerDefinition(
-                marker_id="missing_data_behavioral_response",
-                label="Missing data behavioral response",
-                description=(
-                    "When data is missing, the plan adjusts its prescriptions conservatively "
-                    "rather than proceeding as if full telemetry were present."
-                ),
-            ),
+    ]
+    if multi:
+        plan_coherence.append(
+            _m(
+                "discipline_distribution",
+                "Discipline distribution",
+                "Stress from each discipline is distributed in a coherent way across the week.",
+            )
+        )
+    plan_coherence.append(
+        _m(
+            "week_coherence",
+            "Week coherence (score last)",
+            "Given all individual sessions, does the week make sense as a unit — not just "
+            "per-session, but in terms of how fatigue accumulates and whether the hard/easy "
+            "pattern holds up end-to-end" + (" across all disciplines." if multi else "."),
+        )
+    )
+    explanation = [
+        _m(
+            "specificity",
+            "Specificity",
+            "The explanation uses specific plan details and context, not boilerplate.",
         ),
-        "actionability": (
-            MarkerDefinition(
-                marker_id="session_clarity",
-                label="Session clarity",
-                description="Sessions are concrete enough to execute.",
-            ),
-            MarkerDefinition(
-                marker_id="followability",
-                label="Followability",
-                description="The week is practical to follow from day to day.",
-            ),
-            MarkerDefinition(
-                marker_id="recovery_integration",
-                label="Recovery integration",
-                description="Recovery actions are useful and connected to the week.",
-            ),
+        _m(
+            "actionable_reasoning",
+            "Actionable reasoning",
+            "The athlete can understand why the plan is structured this way.",
         ),
-    },
-}
+        _m(
+            "non_generic_language",
+            "Non-generic language",
+            "The language avoids bland motivational filler and generic advice.",
+        ),
+        _m(
+            "useful_day_purposes",
+            "Useful day purposes",
+            "Day-level purposes explain what each session is doing for the athlete.",
+        ),
+    ]
+    if multi:
+        explanation.insert(
+            1,
+            _m(
+                "discipline_reasoning",
+                "Discipline reasoning",
+                "The plan explains why each discipline's work is included and how they fit together.",
+            ),
+        )
+    caution = [
+        _m(
+            "risk_context_match",
+            "Risk-context match",
+            "Warnings match the actual context instead of overreacting or underreacting.",
+        ),
+        _m(
+            "missing_data_acknowledgment",
+            "Missing data acknowledgment",
+            "The plan explicitly acknowledges when recovery signals (sleep, HRV, RHR) "
+            "are missing or sparse rather than silently omitting them.",
+        ),
+        _m(
+            "missing_data_behavioral_response",
+            "Missing data behavioral response",
+            "When data is missing, the plan adjusts its prescriptions conservatively "
+            "rather than proceeding as if full telemetry were present.",
+        ),
+        _m(
+            "caution_tone",
+            "Caution tone",
+            "The tone is calm and proportionate rather than alarmist or dismissive.",
+        ),
+    ]
+    if multi:
+        caution.insert(
+            1,
+            _m(
+                "cross_discipline_load_awareness",
+                "Cross-discipline load awareness",
+                "Cautions reflect total stress across all disciplines rather than only one.",
+            ),
+        )
+    actionability = (
+        _m(
+            "session_clarity",
+            "Session clarity",
+            "Sessions are concrete enough to execute in their sport.",
+        ),
+        _m("followability", "Followability", "The week is practical to follow from day to day."),
+        _m(
+            "recovery_integration",
+            "Recovery integration",
+            "Recovery actions are useful and connected to the week.",
+        ),
+        _m(
+            "time_budget_fit",
+            "Time budget fit",
+            "The week fits the athlete's stated time budget and training days when the goal gives "
+            "them (score 5 when none is given).",
+        ),
+    )
+    return {
+        "goal_alignment": goal_alignment,
+        "plan_coherence": tuple(plan_coherence),
+        "explanation_quality": tuple(explanation),
+        "caution_proportionality": tuple(caution),
+        "actionability": actionability,
+    }
 
 
 def _normalize_style(style: str | None) -> str:
-    s = (style or "").strip().lower()
-    if s in _STYLE_MARKERS:
-        return s
-    return "trailrunning"
+    """Style names, sport profile ids and old presets -> a sport profile id."""
+    return sports.normalize_profile_id(style, default="generic")
 
 
-def _build_rubrics_for_style(style: str | None) -> tuple[RubricDefinition, ...]:
-    s = _normalize_style(style)
-    style_markers = _STYLE_MARKERS[s]
+def _build_rubrics_for_style(
+    style: str | None, primary_goal: str | None = None
+) -> tuple[RubricDefinition, ...]:
+    profile = sports.get_profile(_normalize_style(style))
+    style_markers = _markers_for(profile, primary_goal or "")
     rubrics: list[RubricDefinition] = []
     for meta in _BASE_RUBRIC_META:
         rubrics.append(
@@ -400,11 +294,13 @@ def _build_rubrics_for_style(style: str | None) -> tuple[RubricDefinition, ...]:
     return tuple(rubrics)
 
 
-DEFAULT_RUBRICS: tuple[RubricDefinition, ...] = _build_rubrics_for_style("trailrunning")
+DEFAULT_RUBRICS: tuple[RubricDefinition, ...] = _build_rubrics_for_style("generic")
 
 
-def get_default_rubrics(style: str | None = None) -> tuple[RubricDefinition, ...]:
-    return _build_rubrics_for_style(style)
+def get_default_rubrics(
+    style: str | None = None, primary_goal: str | None = None
+) -> tuple[RubricDefinition, ...]:
+    return _build_rubrics_for_style(style, primary_goal)
 
 
 def rubric_map(
@@ -428,6 +324,27 @@ def marker_map(
     return out
 
 
+def _header(resolved_style: str, resolved_goal: str) -> list[str]:
+    profile = sports.get_profile(resolved_style)
+    return [
+        f"Style: {resolved_style} ({profile.name})",
+        f"Primary goal: {resolved_goal}",
+        f"Goal sports: {', '.join(profile.families) or 'as stated in the goal'}",
+        f"What the goal demands: {', '.join(profile.demands)}",
+    ]
+
+
+def _render_rubric_lines(rubric: RubricDefinition) -> list[str]:
+    lines = [f"- {rubric.rubric_id} ({rubric.weight}%): {rubric.description}"]
+    for marker in rubric.markers:
+        marker_line = f"  - {marker.marker_id}: {marker.description}"
+        if marker.failure_condition:
+            marker_line += f" [FAIL if: {marker.failure_condition}]"
+        lines.append(marker_line)
+    lines.append("")
+    return lines
+
+
 def render_rubrics_for_prompt(
     rubrics: Iterable[RubricDefinition] | None = None,
     *,
@@ -435,13 +352,10 @@ def render_rubrics_for_prompt(
     primary_goal: str | None = None,
 ) -> str:
     resolved_style = _normalize_style(style)
-    resolved_goal = str(primary_goal or "").strip() or default_primary_goal_for_style(
-        resolved_style
-    )
-    rr = tuple(rubrics or get_default_rubrics(resolved_style))
+    resolved_goal = str(primary_goal or "").strip() or default_primary_goal_for_style(style)
+    rr = tuple(rubrics or get_default_rubrics(resolved_style, resolved_goal))
     lines = [
-        f"Style: {resolved_style}",
-        f"Primary goal: {resolved_goal}",
+        *_header(resolved_style, resolved_goal),
         "Score each rubric from 0 to 100.",
         "Score each marker from 0 to 5.",
         "Use pass / partial / fail for each marker.",
@@ -449,13 +363,7 @@ def render_rubrics_for_prompt(
         "",
     ]
     for rubric in rr:
-        lines.append(f"- {rubric.rubric_id} ({rubric.weight}%): {rubric.description}")
-        for marker in rubric.markers:
-            marker_line = f"  - {marker.marker_id}: {marker.description}"
-            if marker.failure_condition:
-                marker_line += f" [FAIL if: {marker.failure_condition}]"
-            lines.append(marker_line)
-        lines.append("")
+        lines += _render_rubric_lines(rubric)
     return "\n".join(lines).strip()
 
 
@@ -467,13 +375,10 @@ def render_rubric_batch_for_prompt(
 ) -> str:
     """Render only the rubrics in rubric_ids for use in a per-batch prompt."""
     resolved_style = _normalize_style(style)
-    resolved_goal = str(primary_goal or "").strip() or default_primary_goal_for_style(
-        resolved_style
-    )
-    all_rubrics = {r.rubric_id: r for r in get_default_rubrics(resolved_style)}
+    resolved_goal = str(primary_goal or "").strip() or default_primary_goal_for_style(style)
+    all_rubrics = {r.rubric_id: r for r in get_default_rubrics(resolved_style, resolved_goal)}
     lines = [
-        f"Style: {resolved_style}",
-        f"Primary goal: {resolved_goal}",
+        *_header(resolved_style, resolved_goal),
         "Score each rubric from 0 to 100.",
         "Score each marker from 0 to 5.",
         "Use pass / partial / fail for each marker.",
@@ -483,15 +388,8 @@ def render_rubric_batch_for_prompt(
     ]
     for rubric_id in rubric_ids:
         rubric = all_rubrics.get(rubric_id)
-        if not rubric:
-            continue
-        lines.append(f"- {rubric.rubric_id} ({rubric.weight}%): {rubric.description}")
-        for marker in rubric.markers:
-            marker_line = f"  - {marker.marker_id}: {marker.description}"
-            if marker.failure_condition:
-                marker_line += f" [FAIL if: {marker.failure_condition}]"
-            lines.append(marker_line)
-        lines.append("")
+        if rubric:
+            lines += _render_rubric_lines(rubric)
     return "\n".join(lines).strip()
 
 

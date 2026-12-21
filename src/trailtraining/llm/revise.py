@@ -55,7 +55,7 @@ class RevisePlanConfig:
             model=os.getenv("TRAILTRAINING_LLM_MODEL", cls.model),
             reasoning_effort=os.getenv("TRAILTRAINING_REASONING_EFFORT", cls.reasoning_effort),
             verbosity=os.getenv("TRAILTRAINING_VERBOSITY", cls.verbosity),
-            primary_goal=os.getenv("TRAILTRAINING_PRIMARY_GOAL") or None,
+            primary_goal=None,  # keep the plan's own goal; --goal overrides
             lifestyle_notes=os.getenv("TRAILTRAINING_LIFESTYLE_NOTES", "").strip(),
         )
 
@@ -147,6 +147,11 @@ def _build_revise_prompt(
 ) -> str:
     plan_days: int = int((plan_obj.get("meta") or {}).get("plan_days") or 7)
 
+    from trailtraining.goal import goals_for
+    from trailtraining.llm.goal_brief import goal_brief_lines
+    from trailtraining.llm.presets import sport_notes
+
+    brief = goal_brief_lines(goals_for(primary_goal), plan_days=plan_days)
     multiweek_note: list[str] = []
     if plan_days > 7:
         multiweek_note = [
@@ -170,6 +175,9 @@ def _build_revise_prompt(
             f"Style: {style}",
             f"Primary goal: {primary_goal}",
             f"Plan duration: {plan_days} days",
+            "",
+            *brief,
+            sport_notes(style),
             "",
             "## Non-negotiable rules",
             "- Return JSON only.",

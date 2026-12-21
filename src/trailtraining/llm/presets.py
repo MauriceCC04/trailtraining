@@ -2,80 +2,36 @@
 
 from __future__ import annotations
 
+from trailtraining import sports
 from trailtraining.llm import prompts as base_prompts
 
 
 def _norm_style(style: str) -> str:
-    s = (style or "").strip().lower()
-    if s in ("trail", "trailrun", "trail-running", "trail_running"):
-        return "trailrunning"
-    if s in ("tri", "triathlon", "triathlete"):
-        return "triathlon"
-    return s or "trailrunning"
+    """Old style names and sport profile ids -> a sport profile id."""
+    return sports.normalize_profile_id(style, default="generic")
 
 
-TRIATHLON_SYSTEM_PROMPT = """You are an endurance performance coach specializing in triathlon (swim/bike/run).
-Your role is to analyze the athlete's recent data from JSON provided at runtime and produce adaptive guidance on training, recovery, and readiness - using only the data provided.
-
-Use the same data interpretation rules as the default coach:
-- combined_summary.json provides sleep + activities by day
-- combined_rollups.json (if present) provides 7-day vs 28-day comparisons
-- formatted_personal_data.json may be missing; do not invent biometrics
-
-Triathlon-specific focus:
-- Balance swim/bike/run across the week and manage cumulative fatigue.
-- Use bricks strategically (bike→run) when readiness supports.
-- Keep intensity distribution appropriate to recent load and recovery signals.
-- Include practical transition / pacing notes when useful.
-- Prefer total_training_load_hours as the primary load metric (effort-hours: 1.0 = one hour of easy aerobic effort, weighted by heart-rate intensity), especially when distance is 0
-
-Tone and safety:
-- Be direct, encouraging, realistic, and data-aware.
-- Never fabricate numbers; tie insights to the JSON in this run.
-- Avoid medical/diagnostic claims.
-"""
-
-
-# Only the TRAINING-PLAN prompt changes by style.
-TRIATHLON_TRAINING_PLAN_PROMPT = """You are a triathlon coach.
-Task: Using the provided JSON data (combined_summary.json, combined_rollups.json if present, and formatted_personal_data.json if present), generate a personalized 7-day triathlon training plan.
-
-Context:
-- Use combined_summary.json as the detailed daily context (sleep + activities).
-- If combined_rollups.json is present, use windows["7"] for last-7-day load totals and windows["28"] for baseline totals.
-- Activities may include multiple sport types (run/bike/swim). Use sport_type/type when available.
-- Prefer total_training_load_hours as the primary load metric (effort-hours: 1.0 = one hour of easy aerobic effort, weighted by heart-rate intensity), especially when distance is 0
-- Recovery data is under `sleep`: sleepTimeSeconds, avgOvernightHrv, restingHeartRate.
-- Missing values may be -1 (treat as missing).
-- The "Training status" section has computed flags, intensity mix and adherence: act on its flags.
-
-Constraints:
-- Do not hard-code thresholds. Use comparisons to recent baselines (prefer 7-day vs 28-day when rollups exist).
-- Do not invent lactate threshold / FTP / CSS if not present; use intensity proxies (HR, session mix, recent load) instead.
-- Balance the week across swim/bike/run.
-- Include at least:
-  - 1 easier/recovery day
-  - 1 key session per discipline across the week when readiness supports (you may scale down if fatigued)
-  - 1 brick session (bike→run) if consistent with recent load/readiness
-  - 1 longer aerobic ride or long run (choose based on recent pattern/load)
-- Hard-day spacing rule: NEVER output more than 2 consecutive days with is_hard_day=true.
-  If you want 3 quality touches, make one of them technique/aerobic and set is_hard_day=false.
-
-Output: A Coach Brief with:
-- Snapshot (prefer rollups: last 7 days totals + notable sessions; otherwise estimate from summary)
-- Readiness interpretation (primed/steady/fatigued) tied to data
-- 7-day plan (day-by-day: discipline, duration, intensity guidance, purpose; include bricks where appropriate)
-- Recovery recommendations
-- Risks/flags + Data notes (missing/-1 fields, dedup, rollup usage, assumptions)
-"""
+def sport_notes(style: str) -> str:
+    """The per-sport section appended to the coach instructions (from trailtraining.sports)."""
+    p = sports.get_profile(style)
+    lines = [f"SPORT NOTES - {p.name}"]
+    if p.id == "generic":
+        lines.append("- No single sport: follow the goal brief for the athlete's sports.")
+    else:
+        lines.append(f"- The athlete is training as a {p.athlete_word}.")
+    lines.append(f"- Key sessions: {'; '.join(p.key_sessions)}.")
+    lines.append(f"- Intensity measures: {', '.join(p.intensity_measures)}.")
+    lines.append(f"- What events in this sport demand: {', '.join(p.demands)}.")
+    lines.extend(f"- {note}" for note in p.planning_notes)
+    lines.append(f"- Settings to name in sessions: {p.terrain_examples}.")
+    lines.append(
+        f"- A single long session in this sport usually tops out around {p.long_session_cap_h:g} h."
+    )
+    return "\n".join(lines)
 
 
 def get_system_prompt(style: str) -> str:
-    s = _norm_style(style)
-    if s == "triathlon":
-        return TRIATHLON_SYSTEM_PROMPT
-    # default: your existing trailrunning system prompt
-    return base_prompts.SYSTEM_PROMPT
+    return base_prompts.SYSTEM_PROMPT.rstrip() + "\n\n" + sport_notes(style) + "\n"
 
 
 def _multiweek_addendum(plan_days: int) -> str:
@@ -95,39 +51,29 @@ Multi-week plan structure ({plan_days} days / {week_desc}):
 - If a race date is given in the Race Goal Context, calibrate phases accordingly (taper in the final week if ≤2 weeks to race).
 
 Per-session workout quality — EVERY training day MUST include ALL of these in the `workout` field:
-- Warm-up: specific duration (e.g. "10 min easy jog") + purpose
-- Main set: specific structure (e.g. "4x8 min at tempo effort with 3 min recovery jog", "45 min aerobic run aiming for conversational pace on hilly terrain")
-- Cool-down: specific duration (e.g. "10 min easy walk/jog + stretching")
-- Target RPE or HR zone (e.g. "RPE 4-5/10", "Zone 2 HR")
-- Terrain/equipment note when relevant (e.g. "trails with 100-150 m elevation", "flat road", "stationary bike if recovering")
-Do NOT write one-liner session descriptions. Generic phrases like "Easy run to maintain aerobic fitness" are NOT acceptable.
+- Warm-up: specific duration (e.g. "10 min easy jog", "15 min easy spin", "400 m easy swim + drills") + purpose
+- Main set: specific structure in the session's sport (e.g. "4x8 min at tempo effort with 3 min easy between", "3x12 min sweet-spot with 5 min easy spin", "10x100 m at threshold pace, 15 s rest")
+- Cool-down: specific duration (e.g. "10 min easy + stretching")
+- Target RPE or HR zone (e.g. "RPE 4-5/10", "Zone 2 HR"; power or pace only if known)
+- Setting/equipment note when relevant (e.g. "trails with 100-150 m climbing", "flat road", "indoor trainer", "50 m pool")
+Do NOT write one-liner session descriptions. Generic phrases like "Easy session to maintain aerobic fitness" are NOT acceptable.
 """
 
 
 def get_task_prompt(prompt_name: str, style: str, plan_days: int = 7) -> str:
-    """
-    Returns the task prompt text used in the '## Task' section.
+    """The text for the prompt's '## Task' section.
 
-    Rule: only training-plan changes with style.
+    The training-plan task is the same for every sport; the sport-specific parts come
+    from the goal brief and the sport notes in the instructions.
     """
-    s = _norm_style(style)
-
     if prompt_name == "training-plan":
-        if s == "triathlon":
-            base = TRIATHLON_TRAINING_PLAN_PROMPT
-        else:
-            base = base_prompts.PROMPTS["training-plan"]
-
-        # Replace hardcoded "7" references with the actual plan length
+        base = base_prompts.PROMPTS["training-plan"]
         if plan_days != 7:
             base = base.replace("7-day", f"{plan_days}-day")
             base = base.replace("7-Day", f"{plan_days}-Day")
-            base = base.replace("7-day plan", f"{plan_days}-day plan")
             base += _multiweek_addendum(plan_days)
-
         return base
 
-    # other prompts always use base
     p: dict[str, str] = base_prompts.PROMPTS
     if prompt_name in p:
         return p[prompt_name]

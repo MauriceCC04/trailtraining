@@ -156,7 +156,7 @@ class CoachConfig:
     days: int = 60
     max_chars: int = 200_000
     temperature: Optional[float] = None
-    style: str = "trailrunning"
+    style: str = "generic"
     primary_goal: str = ""
     plan_days: int = 7
     lifestyle_notes: str = ""
@@ -172,10 +172,9 @@ class CoachConfig:
             except ValueError:
                 return default
 
-        style = os.getenv("TRAILTRAINING_COACH_STYLE", cls.style)
-        primary_goal = os.getenv("TRAILTRAINING_PRIMARY_GOAL") or default_primary_goal_for_style(
-            style
-        )
+        from trailtraining.goal import resolve_style_and_goal
+
+        style, primary_goal = resolve_style_and_goal()
         lifestyle_notes = os.getenv("TRAILTRAINING_LIFESTYLE_NOTES", "").strip()
         return cls(
             model=os.getenv("TRAILTRAINING_LLM_MODEL", cls.model),
@@ -189,6 +188,14 @@ class CoachConfig:
             lifestyle_notes=lifestyle_notes,
             plan_start=(os.getenv("TRAILTRAINING_PLAN_START") or "").strip() or None,
         )
+
+
+def _apply_style(plan_obj: dict[str, Any], style: str) -> None:
+    """Record the sport profile the plan was written for (the evaluator reads it)."""
+    meta = _as_dict(plan_obj.get("meta"))
+    if meta and style:
+        meta["style"] = style
+        plan_obj["meta"] = meta
 
 
 def _apply_lifestyle_notes(plan_obj: dict[str, Any], lifestyle_notes: str) -> None:
@@ -585,6 +592,7 @@ def _merge_machine_plan_and_explanations(
                 "date": day.get("date"),
                 "title": _as_str(expl.get("title")) or f"Day {idx + 1}",
                 "session_type": day.get("session_type"),
+                "sport": _as_str(day.get("sport")),
                 "is_rest_day": bool(day.get("is_rest_day")),
                 "is_hard_day": bool(day.get("is_hard_day")),
                 "duration_minutes": int(day.get("duration_minutes", 0)),
@@ -649,6 +657,7 @@ def _run_training_plan_legacy(
     obj = _parse_training_plan(out_text, client, cfg, system_instructions)
     _apply_calendar(obj, calendar)
     _apply_primary_goal(obj, resolved_goal)
+    _apply_style(obj, cfg.style)
     _apply_lifestyle_notes(obj, cfg.lifestyle_notes)
     _apply_deterministic_readiness(obj, deterministic_forecast)
     _apply_eval_coach_guardrails_compat(obj, rollups, effective)
@@ -753,6 +762,7 @@ def _run_training_plan_pipeline(
                     "date": d.get("date"),
                     "title": "",
                     "session_type": d.get("session_type"),
+                    "sport": d.get("sport") or "",
                     "is_rest_day": d.get("is_rest_day"),
                     "is_hard_day": d.get("is_hard_day"),
                     "duration_minutes": d.get("duration_minutes"),
@@ -817,6 +827,7 @@ def _run_training_plan_pipeline(
         deterministic_forecast=deterministic_forecast,
         effective=effective,
     )
+    _apply_style(obj, cfg.style)
     _apply_calendar(obj, calendar)
     _recompute_planned_hours(obj)
     _apply_eval_coach_guardrails_compat(obj, source_data.rollups, effective)
@@ -884,6 +895,7 @@ def run_coach_brief(
         paths.prompting_directory,
         goal=(cfg.primary_goal or "").strip(),
         today=calendar.today,
+        plan_days=cfg.plan_days,
     )
     detail_days = max(
         1,

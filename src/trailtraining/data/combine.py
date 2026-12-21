@@ -219,7 +219,7 @@ def main() -> None:
 
     # Score each activity's effort once, here, so every report uses the same numbers.
     effort_model = annotate_combined(combined)
-    effort_model["session_labels"] = annotate_labels(combined)
+    effort_model["session_labels"] = annotate_labels(combined, _goal_families())
     hr_profile = effort_model["heart_rate_profile"]
     scored = effort_model["activities_scored"]
     by_hr = scored["heart_rate"] + scored["heart_rate_stream"]
@@ -283,3 +283,14 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def _goal_families() -> list[str]:
+    """Sports of the profile's goals: other sports are labelled cross-training."""
+    from trailtraining.goal import active_goals
+
+    fams = active_goals().families()
+    # Running goals keep hiking as specific (and vice versa).
+    if "run" in fams and "hike" not in fams:
+        fams.append("hike")
+    return fams
