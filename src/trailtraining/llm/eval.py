@@ -426,6 +426,7 @@ def evaluate_training_plan_quality_file(
 
             all_assessments: list[dict[str, Any]] = []
             all_run_markers: list[list[dict[str, Any]]] = []
+            last_error: Exception | None = None
 
             for i in range(n):
                 try:
@@ -439,11 +440,12 @@ def evaluate_training_plan_quality_file(
                     all_run_markers.append(assessment.get("marker_results") or [])
                 except Exception as exc:
                     log.warning("Soft eval run %d/%d failed: %s", i + 1, n, exc)
+                    last_error = exc
 
             if not all_assessments:
                 stats = report_raw.setdefault("stats", {})
                 if isinstance(stats, dict):
-                    stats["soft_eval_error"] = f"All {n} runs failed."
+                    stats["soft_eval_error"] = f"All {n} runs failed. Last error: {last_error}"
             else:
                 successful_runs = len(all_assessments)
                 style = str(all_assessments[0].get("style") or (obj.meta.style or "trailrunning"))

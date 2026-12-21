@@ -44,6 +44,13 @@ def _default_eval_report_path(prompting_dir: Path, input_path: str) -> tuple[Pat
     return prompting_dir / "eval_report.json", []
 
 
+def _require_openrouter_key() -> None:
+    """Fail before any work starts if the LLM steps cannot run."""
+    from trailtraining.llm.shared import make_openrouter_client
+
+    make_openrouter_client()
+
+
 def _build_soft_eval_cfg(args: argparse.Namespace, *, enabled: bool) -> Any:
     from trailtraining.llm.soft_eval import SoftEvalConfig
 
@@ -129,6 +136,37 @@ def _print_eval_violations(violations: list[dict[str, Any]]) -> None:
         print(f"- [{sev}] {code}: {msg}")
 
 
+def _check_soft_eval_outcome(report: dict[str, Any], report_path: Path) -> None:
+    """Fail loudly when soft eval was requested but produced no assessment.
+
+    The library records soft-eval failures in ``stats`` so the deterministic
+    report is still saved; the CLI must not let that pass as a successful run.
+    """
+    from trailtraining.util.errors import ExternalServiceError
+
+    stats = report.get("stats") or {}
+    if not isinstance(stats, dict):
+        stats = {}
+
+    if not report.get("soft_assessment"):
+        reason = str(stats.get("soft_eval_error") or "unknown error")
+        raise ExternalServiceError(
+            message=f"Soft evaluation was requested but did not run: {reason}",
+            hint=(
+                f"{report_path} only contains the deterministic score. Fix the problem "
+                "above and rerun, or drop --soft-eval to skip the AI evaluation."
+            ),
+        )
+
+    failed = stats.get("soft_eval_failed_runs")
+    if failed:
+        ok_runs = stats.get("inter_rater_runs", "?")
+        print(
+            f"⚠️  {failed} soft-eval run(s) failed; soft scores are based on {ok_runs} run(s). "
+            "See the log above for the errors."
+        )
+
+
 def _evaluate_training_plan(
     args: argparse.Namespace,
     *,
@@ -195,6 +233,9 @@ def _evaluate_training_plan(
 
     _print_eval_summary(report)
     _print_eval_violations(violations)
+
+    if soft_cfg is not None:
+        _check_soft_eval_outcome(report, final_report_path)
 
     if exit_on_violations:
         if not violations:
@@ -338,6 +379,9 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
     from trailtraining.pipelines import run_all_intervals
 
     def _inner() -> None:
+        # Check the API key up front so we don't fetch data and then fail at step 3.
+        _require_openrouter_key()
+
         runtime = config.current()
         prompting_dir = Path(runtime.paths.prompting_directory)
 
@@ -405,9 +449,6 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
             soft_eval_runs=max(1, int(getattr(args, "soft_eval_runs", 2) or 2)),
             exit_on_violations=False,
         )
-        canonical_report = prompting_dir / "eval_report.json"
-        if canonical_report.exists():
-            print(f"[Saved] {canonical_report}")
 
         print("==> Step 5/6: revise-plan")
         revise_cfg = RevisePlanConfig(

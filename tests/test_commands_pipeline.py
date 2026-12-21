@@ -19,7 +19,7 @@ def test_pipeline_commands_delegate_to_underlying_modules(monkeypatch):
         pipelines_pkg,
         "trailtraining.pipelines.strava",
         "strava",
-        auth_main=lambda force=False: calls.append(("auth_strava", force)),
+        auth_main=lambda force=False, open_browser=True: calls.append(("auth_strava", force)),
         main=lambda: calls.append(("fetch_strava", None)),
     )
     install_module(

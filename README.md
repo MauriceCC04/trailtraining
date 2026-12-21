@@ -157,7 +157,7 @@ Profiles load from `~/.trailtraining/profiles/<profile>.env`:
 ```bash
 STRAVA_CLIENT_ID="..."
 STRAVA_CLIENT_SECRET="..."
-STRAVA_REDIRECT_URI="http://127.0.0.1:5000/authorization"
+STRAVA_REDIRECT_URI="http://127.0.0.1:5000/authorization"   # optional; change the port if 5000 is busy (macOS AirPlay uses it)
 
 # Intervals.icu (or use Garmin equivalents)
 INTERVALS_API_KEY="..."
@@ -336,7 +336,9 @@ trailtraining --profile alice plan-to-ics --no-open  # write .ics only, skip Cal
 trailtraining --profile alice plan-to-ics --start-hour 6 --output ~/Desktop/plan.ics
 ```
 
-`plan-to-ics` picks the most recently modified plan (`revised-plan.json` or `coach_brief_training-plan.json`), converts it to a standards-compliant `.ics` file, and on macOS opens it with Calendar.app so you can accept the import. Training sessions become timed events (default 07:00); rest days become all-day events.
+`plan-to-ics` picks the most recently written plan, converts it to a standards-compliant `.ics` file, and on macOS opens it with Calendar.app so you can accept the import. After `revise-plan`, it exports `selected-plan.json` (the plan the pairwise judge preferred, which may be the original); a newer `coach_brief_training-plan.json` takes priority. Training sessions become timed events (default 07:00); rest days become all-day events.
+
+Each event has a stable ID per profile and date, so re-importing a revised plan updates the existing events instead of adding duplicates. Pass `--timezone` (e.g. `America/New_York`) to pin events to a specific zone; otherwise they use your calendar's local time.
 
 ---
 

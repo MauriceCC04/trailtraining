@@ -34,6 +34,34 @@ def _env_truthy(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
+def _parse_env_value(raw_value: str) -> str:
+    """Parse the value part of a ``KEY=value`` line.
+
+    Supports the common dotenv conventions:
+
+    - ``KEY="quoted value"   # comment`` -> ``quoted value``
+    - ``KEY='quoted value'`` -> ``quoted value``
+    - ``KEY=bare value # comment`` -> ``bare value``
+    - ``KEY=abc#def`` -> ``abc#def`` (``#`` only starts a comment after whitespace)
+    """
+    value = raw_value.strip()
+    if value[:1] in {'"', "'"}:
+        quote = value[0]
+        end = value.find(quote, 1)
+        while quote == '"' and end > 0 and value[end - 1] == "\\":
+            end = value.find(quote, end + 1)
+        if end > 0:
+            inner = value[1:end]
+            return inner.replace('\\"', '"') if quote == '"' else inner
+        # Unterminated quote: keep the old lenient behaviour.
+        return value.strip(quote)
+
+    for idx, ch in enumerate(value):
+        if ch == "#" and idx > 0 and value[idx - 1] in (" ", "\t"):
+            return value[:idx].rstrip()
+    return value
+
+
 def _load_env_file(path: Path) -> None:
     if not path.exists():
         return
@@ -42,11 +70,12 @@ def _load_env_file(path: Path) -> None:
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
+        if line.startswith("export "):
+            line = line[len("export ") :].lstrip()
         k, v = line.split("=", 1)
         k = k.strip()
-        v = v.strip().strip('"').strip("'")
         if k and k not in os.environ:
-            os.environ[k] = v
+            os.environ[k] = _parse_env_value(v)
 
 
 def apply_profile(profile: str) -> str:

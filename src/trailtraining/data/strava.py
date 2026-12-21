@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import os
 import secrets
 import time
@@ -12,6 +14,12 @@ from typing import Any, Optional, cast
 from urllib.parse import urlencode
 
 import requests
+
+from trailtraining.util.errors import ConfigError, ExternalServiceError
+
+log = logging.getLogger(__name__)
+
+DEFAULT_REDIRECT_URI = "http://127.0.0.1:5000/authorization"
 
 # Strava OAuth endpoints
 STRAVA_AUTHORIZE_URL = "https://www.strava.com/oauth/authorize"
@@ -50,11 +58,16 @@ def _get_env(name: str, required: bool = True, default: Optional[str] = None) ->
 def _require_env(name: str) -> str:
     value = os.getenv(name)
     if value is None or value.strip() == "":
-        raise RuntimeError(
-            f"Missing environment variable: {name}\n"
-            f"Set it in your shell or a .env file (but do NOT commit secrets)."
+        profile = os.getenv("TRAILTRAINING_PROFILE", "default")
+        raise ConfigError(
+            message=f"Missing setting: {name}",
+            hint=(
+                f"Add {name}=... to ~/.trailtraining/profiles/{profile}.env "
+                "(values are on your Strava API settings page), then run "
+                f"`trailtraining --profile {profile} doctor`."
+            ),
         )
-    return value
+    return value.strip()
 
 
 @dataclass(frozen=True)
@@ -69,7 +82,7 @@ class StravaOAuthConfig:
         return StravaOAuthConfig(
             client_id=_require_env("STRAVA_CLIENT_ID"),
             client_secret=_require_env("STRAVA_CLIENT_SECRET"),
-            redirect_uri=_require_env("STRAVA_REDIRECT_URI"),
+            redirect_uri=(os.getenv("STRAVA_REDIRECT_URI") or "").strip() or DEFAULT_REDIRECT_URI,
             scope=os.getenv("STRAVA_SCOPE", "read,activity:read_all"),
         )
 
@@ -111,7 +124,14 @@ def exchange_code_for_token(
         },
         timeout=30,
     )
-    resp.raise_for_status()
+    if not resp.ok:
+        raise ExternalServiceError(
+            message=f"Strava rejected the authorization code (HTTP {resp.status_code}).",
+            hint=(
+                "Check STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET in your profile, then rerun "
+                f"`auth-strava --force`. Strava said: {resp.text[:200]}"
+            ),
+        )
     return _json_dict(resp)
 
 
@@ -148,8 +168,12 @@ def load_token(path: Optional[Path] = None) -> Optional[dict[str, Any]]:
 def save_token(token: dict[str, Any], path: Optional[Path] = None) -> Path:
     path = path or default_token_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    # compact is fine (small file)
-    path.write_text(json.dumps(token, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    # The token grants access to the athlete's Strava data: keep it private (0600).
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(token, separators=(",", ":"), ensure_ascii=False))
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)  # tighten files created by older versions
     return path
 
 
@@ -175,6 +199,16 @@ def get_valid_token(
     if not refresh_token_value:
         return None
 
-    new_token = refresh_access_token(config, refresh_token_value)
+    try:
+        new_token = refresh_access_token(config, refresh_token_value)
+    except requests.HTTPError as err:
+        status = err.response.status_code if err.response is not None else None
+        if status in (400, 401, 403):
+            # Refresh token revoked or app credentials changed: fall back to a fresh sign-in.
+            log.warning(
+                "Strava refresh token was rejected (HTTP %s); a new sign-in is needed.", status
+            )
+            return None
+        raise
     save_token(new_token, token_path)
     return new_token

@@ -8,7 +8,12 @@ from trailtraining.commands.common import _run
 def cmd_auth_strava(args: argparse.Namespace) -> None:
     from trailtraining.pipelines import strava
 
-    _run(lambda: strava.auth_main(force=getattr(args, "force", False)))
+    _run(
+        lambda: strava.auth_main(
+            force=getattr(args, "force", False),
+            open_browser=not getattr(args, "no_browser", False),
+        )
+    )
 
 
 def cmd_fetch_strava(args: argparse.Namespace) -> None:

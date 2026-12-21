@@ -409,16 +409,18 @@ class TestICSTimezone:
         # All-day event should have VALUE=DATE
         assert "DTSTART;VALUE=DATE:20260314\r\n" in ics
 
-    def test_explicit_timezone_emits_tzid(self) -> None:
-        """When timezone_id is set, DTSTART should include TZID."""
+    def test_explicit_timezone_converts_to_utc(self) -> None:
+        """With timezone_id, local start times are converted to UTC (no TZID without VTIMEZONE)."""
         from trailtraining.ics_export import plan_to_ics
 
         artifact = self._make_artifact()
         ics = plan_to_ics(artifact, start_hour=8, timezone_id="Europe/Rome")
 
         assert "X-WR-TIMEZONE:Europe/Rome" in ics
-        assert "DTSTART;TZID=Europe/Rome:20260315T080000\r\n" in ics
-        assert "DTEND;TZID=Europe/Rome:" in ics
+        # 08:00 in Rome on 2026-03-15 is CET (UTC+1) -> 07:00Z
+        assert "DTSTART:20260315T070000Z\r\n" in ics
+        assert "DTEND:20260315T080000Z\r\n" in ics
+        assert "TZID=" not in ics
 
     def test_start_hour_respected(self) -> None:
         from trailtraining.ics_export import plan_to_ics
@@ -427,12 +429,14 @@ class TestICSTimezone:
         ics = plan_to_ics(artifact, start_hour=6)
         assert "DTSTART:20260315T060000\r\n" in ics
 
-    def test_duration_property_present(self) -> None:
+    def test_dtend_without_duration(self) -> None:
+        """RFC 5545 forbids DTEND and DURATION in the same event."""
         from trailtraining.ics_export import plan_to_ics
 
         artifact = self._make_artifact()
         ics = plan_to_ics(artifact)
-        assert "DURATION:PT60M\r\n" in ics
+        assert "DTEND:20260315T080000\r\n" in ics
+        assert "DURATION" not in ics
 
 
 # ---------------------------------------------------------------------------

@@ -88,3 +88,76 @@ def test_apply_profile_sets_profile_and_default_base_dir(monkeypatch, tmp_path):
     assert common.os.environ["TRAILTRAINING_BASE_DIR"] == str(
         tmp_path / "trailtraining-data" / "athlete"
     )
+
+
+@pytest.mark.parametrize(
+    ("line_value", "expected"),
+    [
+        ('"28"   # 7, 14, 21, or 28', "28"),
+        ("'value' # trailing comment", "value"),
+        ("bare value # comment", "bare value"),
+        ("abc#def", "abc#def"),
+        ('"has # inside"', "has # inside"),
+        ('"escaped \\" quote"', 'escaped " quote'),
+        ("", ""),
+        ('"unterminated', "unterminated"),
+    ],
+)
+def test_parse_env_value_handles_quotes_and_inline_comments(line_value, expected):
+    assert common._parse_env_value(line_value) == expected
+
+
+def test_load_env_file_supports_export_prefix_and_readme_example(monkeypatch, tmp_path):
+    for key in ("TT_PLAN_DAYS", "TT_EXPORTED"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv("export TT_EXPORTED", raising=False)
+
+    env_path = tmp_path / "profile.env"
+    env_path.write_text(
+        'TT_PLAN_DAYS="28"   # 7, 14, 21, or 28\nexport TT_EXPORTED=yes\n',
+        encoding="utf-8",
+    )
+
+    common._load_env_file(env_path)
+
+    assert common.os.environ["TT_PLAN_DAYS"] == "28"
+    assert common.os.environ["TT_EXPORTED"] == "yes"
+    assert "export TT_EXPORTED" not in common.os.environ
+
+
+def test_profile_env_values_reach_parser_defaults(monkeypatch, tmp_path):
+    """Values in the profile .env must be visible when CLI option defaults are built."""
+    from trailtraining import cli
+    from trailtraining.commands.parser import build_parser
+
+    profiles = tmp_path / ".trailtraining" / "profiles"
+    profiles.mkdir(parents=True)
+    (profiles / "alice.env").write_text(
+        "TRAILTRAINING_MAX_RAMP_PCT=5\nTRAILTRAINING_MAX_CONSEC_HARD=1\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(common.Path, "home", classmethod(lambda cls: tmp_path))
+    for key in (
+        "TRAILTRAINING_MAX_RAMP_PCT",
+        "TRAILTRAINING_MAX_CONSEC_HARD",
+        "TRAILTRAINING_PROFILE",
+        "TRAILTRAINING_BASE_DIR",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    cli._preload_profile(["--profile", "alice", "eval-coach"])
+    args = build_parser().parse_args(["--profile", "alice", "eval-coach"])
+
+    assert args.max_ramp_pct == 5.0
+    assert args.max_consecutive_hard == 1
+
+
+def test_parser_tolerates_bad_numeric_env(monkeypatch):
+    from trailtraining.commands.parser import build_parser
+
+    monkeypatch.setenv("TRAILTRAINING_MAX_RAMP_PCT", "ten")
+    monkeypatch.setenv("TRAILTRAINING_MAX_CONSEC_HARD", "two")
+
+    args = build_parser().parse_args(["eval-coach"])
+
+    assert args.max_ramp_pct == 10.0
+    assert args.max_consecutive_hard == 2

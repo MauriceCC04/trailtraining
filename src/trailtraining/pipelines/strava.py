@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import os
 import time
+import webbrowser
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import requests
 
@@ -23,10 +26,10 @@ from trailtraining.data.strava import (
     get_valid_token,
     save_token,
 )
-from trailtraining.util.errors import DataValidationError, ExternalServiceError
+from trailtraining.util.errors import ConfigError, DataValidationError, ExternalServiceError
 from trailtraining.util.http_retry import request_with_retry
 from trailtraining.util.state import load_json, save_json
-from trailtraining.web.auth_server import start_auth_server, wait_for_code
+from trailtraining.web.auth_server import AuthCallbackServer
 
 STRAVA_API_BASE = "https://www.strava.com/api/v3"
 ACTIVITIES_PATH = "/athlete/activities"
@@ -98,23 +101,70 @@ def _slim_activity(a: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+AUTH_TIMEOUT_SECONDS = float(os.getenv("TRAILTRAINING_STRAVA_AUTH_TIMEOUT", "300"))
+
+
+def _redirect_listen_address(redirect_uri: str) -> tuple[str, int, str]:
+    """Return (host, port, path) the local callback server must listen on."""
+    parsed = urlparse(redirect_uri)
+    host = parsed.hostname or ""
+    if parsed.scheme != "http" or host not in _LOOPBACK_HOSTS:
+        raise ConfigError(
+            message=f"STRAVA_REDIRECT_URI must point at this computer: got {redirect_uri!r}.",
+            hint="Use something like http://127.0.0.1:5000/authorization, and set the "
+            "Authorization Callback Domain in your Strava app to 127.0.0.1.",
+        )
+    try:
+        port = parsed.port or 80
+    except ValueError as err:
+        raise ConfigError(
+            message=f"STRAVA_REDIRECT_URI has an invalid port: {redirect_uri!r}.",
+        ) from err
+    return host, port, parsed.path or "/"
+
+
+def _interactive_authorize(
+    cfg: StravaOAuthConfig,
+    token_path: Optional[Path] = None,
+    *,
+    open_browser: bool = True,
+) -> dict[str, Any]:
+    host, port, path = _redirect_listen_address(cfg.redirect_uri)
+    url, state = build_authorize_url(cfg)
+
+    server = AuthCallbackServer(host, port, path, expected_state=state, service_name="Strava")
+    server.start()
+    try:
+        print("\nOpen this URL to authorize Strava:\n")
+        print(url)
+        if open_browser:
+            try:
+                if webbrowser.open(url):
+                    print("\n(Opened it in your browser.)")
+            except Exception:  # pragma: no cover - depends on the desktop
+                pass
+        print(
+            f"\nWaiting for the authorization callback on {cfg.redirect_uri} "
+            f"(Ctrl+C to cancel, times out after {int(AUTH_TIMEOUT_SECONDS // 60)} min)...\n"
+        )
+        code = server.wait_for_code(timeout=AUTH_TIMEOUT_SECONDS)
+    finally:
+        server.close()
+
+    token = exchange_code_for_token(cfg, code)
+    save_token(token, token_path)
+    return token
+
+
 def _get_or_auth_token(cfg: StravaOAuthConfig) -> dict[str, Any]:
     token = get_valid_token(cfg)
     if token:
         return token
-
-    start_auth_server(host="127.0.0.1", port=5000)
-    url, _state = build_authorize_url(cfg)
-    print("\nOpen this URL to authorize Strava:\n")
-    print(url)
-    print("\nWaiting for authorization callback...\n")
-    code = wait_for_code(timeout=300.0)
-    token = exchange_code_for_token(cfg, code)
-    save_token(token)
-    return token
+    return _interactive_authorize(cfg)
 
 
-def auth_main(*, force: bool = False) -> None:
+def auth_main(*, force: bool = False, open_browser: bool = True) -> None:
     config.ensure_directories()
     cfg = StravaOAuthConfig.from_env()
     token_path = default_token_path()
@@ -125,14 +175,7 @@ def auth_main(*, force: bool = False) -> None:
             print(f"✅ Strava already authorized -> {token_path}")
             return
 
-    start_auth_server(host="127.0.0.1", port=5000)
-    url, _state = build_authorize_url(cfg)
-    print("\nOpen this URL to authorize Strava:\n")
-    print(url)
-    print("\nWaiting for authorization callback...\n")
-    code = wait_for_code(timeout=300.0)
-    token = exchange_code_for_token(cfg, code)
-    save_token(token, token_path)
+    _interactive_authorize(cfg, token_path, open_browser=open_browser)
     print(f"✅ Saved Strava token -> {token_path}")
 
 
