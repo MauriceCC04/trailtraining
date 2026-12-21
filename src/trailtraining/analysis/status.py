@@ -212,6 +212,11 @@ def build_status_report(
         )
     if week_rows:
         week_rows[0]["ramp_pct"] = None
+    # A week that isn't over can't be compared with full ones.
+    in_progress = bool(week_rows) and as_of.weekday() < 6
+    if in_progress:
+        week_rows[-1]["ramp_pct"] = None
+        week_rows[-1]["in_progress"] = True
 
     # Rolling windows ending on the latest data day.
     def window(n: int) -> list[date]:
@@ -231,12 +236,11 @@ def build_status_report(
     ctl = latest.ctl_load_h if latest else None
     tsb = latest.tsb_load_h if latest else None
 
-    recent_weeks = week_rows[-8:]
-    consistent = [w for w in recent_weeks if w["sessions"] >= 3]
     # Count back from the current week; skip it if it is still in progress and short of 3.
     counted = week_rows
-    if week_rows and as_of.weekday() < 6 and week_rows[-1]["sessions"] < 3:
+    if in_progress and week_rows[-1]["sessions"] < 3:
         counted = week_rows[:-1]
+    consistent = [w for w in counted[-8:] if w["sessions"] >= 3]
     streak = 0
     for w in reversed(counted):
         if w["sessions"] < 3:
@@ -301,6 +305,7 @@ def build_status_report(
         "consistency": {
             "weeks_with_3plus_sessions_of_last_8": len(consistent),
             "streak_weeks": streak,
+            "streak_reaches_window": bool(counted) and streak == len(counted),
         },
         "wellness": {
             "sleep_7d_h": _r(sleep_now / 3600.0, 2) if sleep_now else None,
@@ -346,7 +351,13 @@ def build_status_report(
             "big jumps raise injury risk.",
         )
     elif acwr is not None and acwr < ACWR_LOW and load_28 > 0:
-        flag("info", "load_drop", f"Last 7 days' load is {acwr:.1f}x your 4-week average.")
+        easy_weeks = int(pattern["easy_weeks_in_a_row"]) if pattern else 0
+        flag(
+            "info",
+            "load_drop",
+            f"Last 7 days' load is {acwr:.1f}x your 4-week average"
+            + (": expected after an easy week." if easy_weeks else "."),
+        )
     if len(week_rows) >= 3 and not normal_week:
         ramps = [w.get("ramp_pct") for w in week_rows[-3:-1]]
         if all(isinstance(r, (int, float)) and r > RAMP_HIGH_PCT for r in ramps):

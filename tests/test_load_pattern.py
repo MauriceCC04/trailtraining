@@ -275,3 +275,54 @@ def test_a_named_day_is_kept_when_the_ai_rounds_to_the_month() -> None:
     month = Goal(event=Event(kind="race", date="2027-07-31", approximate_date=True))
     _fill_gaps(month, parse_goal_text("21k trail race in July 2027", today=MONDAY))
     assert month.event.date == "2027-07-31" and month.event.approximate_date
+
+
+def test_week_in_progress_is_not_compared_or_counted() -> None:
+    from trailtraining.analysis.render import render_status_text
+    from trailtraining.analysis.status import build_status_report
+
+    history = _history([6.0] * 9)
+    for d in history:  # three sessions a week
+        d["activities"] *= 2
+    history.append({"date": MONDAY.isoformat(), "sleep": None, "activities": []})
+    report = build_status_report(history, today=MONDAY)
+    assert report["weeks"][-1]["in_progress"] and report["weeks"][-1]["ramp_pct"] is None
+    assert report["current"]["consistency"]["weeks_with_3plus_sessions_of_last_8"] == 8
+    text = render_status_text(report)
+    assert "so far" in text and "-100%" not in text
+
+
+def test_target_time_does_not_hide_the_current_estimate() -> None:
+    from trailtraining.analysis.race import build_race_readiness
+
+    goal = "21k trail race, 1500 m climbing, July 15 2027, about 3 hours"
+    race = build_race_readiness(goal, _history([8.0] * 9), today=MONDAY)
+    assert race is not None and race["expected_hours"] == 3
+    assert race["current_estimate_hours"] and race["current_estimate_hours"] != 3
+    plain = build_race_readiness("21k trail race July 15 2027", _history([8.0] * 9), today=MONDAY)
+    assert plain is not None and plain["current_estimate_hours"] is None
+
+
+def test_short_sessions_do_not_get_long_run_fueling() -> None:
+    from trailtraining.nutrition.targets import session_fueling, targets_for_day
+
+    def day(kind: str, minutes: int, hard: bool = False) -> dict[str, Any]:
+        return {
+            "date": "2026-12-25",
+            "session_type": kind,
+            "duration_minutes": minutes,
+            "is_hard_day": hard,
+        }
+
+    easy = session_fueling(70, is_hard=False, is_rest=False)
+    assert easy.during_carbs_g_per_h is None and "no fuel" in (easy.during_note or "")
+    hard = session_fueling(65, is_hard=True, is_rest=False)
+    assert hard.during_carbs_g_per_h is None and "Optional" in (hard.during_note or "")
+    assert "optional" in (session_fueling(85, is_hard=False, is_rest=False).during_note or "")
+    assert session_fueling(145, is_hard=False, is_rest=False).during_carbs_g_per_h == (30, 60)
+    assert session_fueling(160, is_hard=False, is_rest=False).during_carbs_g_per_h == (60, 90)
+
+    assert targets_for_day(day("intervals", 65, True), weight=None).band == "moderate"
+    before_long = targets_for_day(day("easy", 55), weight=None, next_day=day("long", 145))
+    assert before_long.band == "moderate" and before_long.notes
+    assert targets_for_day(day("easy", 55), weight=None, next_day=day("long", 160)).band == "high"

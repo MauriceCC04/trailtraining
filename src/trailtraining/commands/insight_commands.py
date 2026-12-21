@@ -147,7 +147,7 @@ def _render_fuel(targets: dict[str, Any], show_days: int) -> str:
 
     race = targets.get("race_fueling")
     if race:
-        lines.append(f"\nRace {race['race_date']}")
+        lines.append(f"\n{race.get('name') or 'Race'} {race['race_date']}")
         hours = race.get("expected_hours")
         if hours:
             lines.append(f"  Expected time: ~{hours:g} h ({race['expected_hours_source']})")

@@ -65,7 +65,8 @@ def render_status_text(report: dict[str, Any], *, weeks: int = 8) -> str:
     cons = cur.get("consistency") or {}
     lines.append(
         f"  Consistency: {cons.get('weeks_with_3plus_sessions_of_last_8', 0)} of the last 8 weeks "
-        f"with 3+ sessions (current streak {cons.get('streak_weeks', 0)} weeks)"
+        f"with 3+ sessions (current streak {cons.get('streak_weeks', 0)}"
+        f"{'+' if cons.get('streak_reaches_window') else ''} weeks)"
     )
     well = cur.get("wellness") or {}
     parts = []
@@ -112,7 +113,7 @@ def render_status_text(report: dict[str, Any], *, weeks: int = 8) -> str:
             lines.append(
                 f"  {w['week_start']}  {w['load']:>5.1f}  {w['hours']:>5.1f}  {w['distance_km']:>4.0f}"
                 f"  {w['elevation_m']:>5}  {w['hard_sessions']:>4}  {w['longest_min']:>5} min"
-                f"  {(f'{ramp:+d}%' if isinstance(ramp, int) else '  -'):>5}"
+                f"  {(f'{ramp:+d}%' if isinstance(ramp, int) else 'so far' if w.get('in_progress') else '  -'):>6}"
             )
         lines.append("")
 
@@ -164,6 +165,11 @@ def render_status_text(report: dict[str, Any], *, weeks: int = 8) -> str:
         if race.get("expected_hours"):
             lines.append(
                 f"  Expected duration: ~{race['expected_hours']:g} h ({race.get('expected_hours_source')})"
+            )
+        if race.get("current_estimate_hours"):
+            lines.append(
+                f"  Recent training paces suggest: ~{race['current_estimate_hours']:g} h "
+                "(rough; training is slower than racing)"
             )
         icons = {"on_track": "✅", "behind": "⚠️ ", "info": "•"}
         for c in race.get("checks") or []:

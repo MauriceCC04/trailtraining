@@ -376,6 +376,13 @@ def build_race_readiness(
     phase = _phase(weeks)
     profile = main.sport_profile
     event_hours, hours_source = estimate_event_hours(race, combined)
+    current_hours: Optional[float] = None
+    if hours_source in {"your estimate", "your target time"}:
+        no_target = {
+            k: v for k, v in race.items() if k not in {"target_time", "athlete_expected_hours"}
+        }
+        estimate, source = estimate_event_hours(no_target, combined)
+        current_hours = estimate if "recent sessions" in source else None
     checks: list[dict[str, Any]] = []
     for check in profile.readiness_checks:
         if (
@@ -394,6 +401,7 @@ def build_race_readiness(
         "phase": phase,
         "expected_hours": event_hours,
         "expected_hours_source": hours_source,
+        "current_estimate_hours": current_hours,
         "checks": checks,
         "other_events": _other_events(goals, main, today),
     }
