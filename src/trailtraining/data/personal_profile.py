@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -427,7 +427,7 @@ def build_formatted_personal_profile(
 
     merged = _merge_base_profile(base, derived_activity_profile)
     merged["profile_metadata"] = {
-        "generated_at": datetime.utcnow().isoformat() + "Z",
+        "generated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z",
         "generated_from": sources,
         "activity_history_assumption": (
             "claimed_years_sport assumes the athlete had Strava when they started each sport"

@@ -23,7 +23,14 @@ from trailtraining.llm.constraints import (
     constraint_config_from_env,
     derive_effective_constraints,
 )
+from trailtraining.llm.defaults import DEFAULT_GENERATION_MODEL
 from trailtraining.llm.guardrails import apply_eval_coach_guardrails
+from trailtraining.llm.plan_dates import (
+    PlanCalendar,
+    apply_plan_calendar,
+    parse_plan_start,
+    resolve_plan_calendar,
+)
 from trailtraining.llm.presets import get_system_prompt
 from trailtraining.llm.rubrics import default_primary_goal_for_style
 from trailtraining.llm.schemas import (
@@ -119,6 +126,7 @@ def _build_prompt_text(
     detail_days: int,
     plan_days: int = 7,
     effective_constraints: Optional[EffectiveConstraintContext] = None,
+    calendar: Optional[PlanCalendar] = None,
 ) -> str:
     return _coach_prompting.build_prompt_text(
         prompt_name=prompt_name,
@@ -133,12 +141,13 @@ def _build_prompt_text(
         detail_days=detail_days,
         plan_days=plan_days,
         effective_constraints=effective_constraints,
+        calendar=calendar,
     )
 
 
 @dataclass(frozen=True)
 class CoachConfig:
-    model: str = "openai/gpt-4o"
+    model: str = DEFAULT_GENERATION_MODEL
     reasoning_effort: str = "medium"
     verbosity: str = "medium"
     days: int = 60
@@ -148,6 +157,8 @@ class CoachConfig:
     primary_goal: str = ""
     plan_days: int = 7
     lifestyle_notes: str = ""
+    # YYYY-MM-DD, "today" or "tomorrow"; None = the day after today.
+    plan_start: Optional[str] = None
 
     @classmethod
     def from_env(cls) -> CoachConfig:
@@ -173,6 +184,7 @@ class CoachConfig:
             primary_goal=primary_goal,
             plan_days=_env_int("TRAILTRAINING_PLAN_DAYS", cls.plan_days),
             lifestyle_notes=lifestyle_notes,
+            plan_start=(os.getenv("TRAILTRAINING_PLAN_START") or "").strip() or None,
         )
 
 
@@ -182,6 +194,20 @@ def _apply_lifestyle_notes(plan_obj: dict[str, Any], lifestyle_notes: str) -> No
     if meta:
         meta["lifestyle_notes"] = notes
         plan_obj["meta"] = meta
+
+
+def _apply_calendar(plan_obj: dict[str, Any], calendar: Optional[PlanCalendar]) -> None:
+    if calendar is None:
+        return
+    apply_plan_calendar(plan_obj, calendar)
+    note = calendar.stale_data_message()
+    if note:
+        notes = plan_obj.get("data_notes")
+        if not isinstance(notes, list):
+            notes = []
+        if note not in notes:
+            notes.append(note)
+        plan_obj["data_notes"] = notes
 
 
 def _apply_deterministic_readiness(
@@ -611,12 +637,14 @@ def _run_training_plan_legacy(
     *,
     prompting_dir: Path,
     effective: Optional[EffectiveConstraintContext] = None,
+    calendar: Optional[PlanCalendar] = None,
 ) -> tuple[str, str]:
     system_instructions = str(api_kwargs.get("instructions") or "")
     resp = _call_with_schema(client, api_kwargs, TRAINING_PLAN_SCHEMA)
     out_text = getattr(resp, "output_text", None) or str(resp)
 
     obj = _parse_training_plan(out_text, client, cfg, system_instructions)
+    _apply_calendar(obj, calendar)
     _apply_primary_goal(obj, resolved_goal)
     _apply_lifestyle_notes(obj, cfg.lifestyle_notes)
     _apply_deterministic_readiness(obj, deterministic_forecast)
@@ -648,6 +676,7 @@ def _run_training_plan_pipeline(
     output_path: Optional[str],
     *,
     prompting_dir: Path,
+    calendar: Optional[PlanCalendar] = None,
 ) -> tuple[str, str]:
     machine_prompt = _coach_prompting.build_machine_plan_prompt_text(
         personal=source_data.personal,
@@ -661,6 +690,7 @@ def _run_training_plan_pipeline(
         detail_days=detail_days,
         plan_days=cfg.plan_days,
         effective_constraints=effective,
+        calendar=calendar,
     )
 
     machine_kwargs: dict[str, Any] = {
@@ -681,6 +711,7 @@ def _run_training_plan_pipeline(
         cfg,
         str(machine_kwargs.get("instructions") or ""),
     )
+    _apply_calendar(machine_obj, calendar)
 
     guarded_stub: dict[str, Any] = {
         "meta": dict(_as_dict(machine_obj.get("meta"))),
@@ -781,6 +812,7 @@ def _run_training_plan_pipeline(
         deterministic_forecast=deterministic_forecast,
         effective=effective,
     )
+    _apply_calendar(obj, calendar)
     _recompute_planned_hours(obj)
     _apply_eval_coach_guardrails_compat(obj, source_data.rollups, effective)
     obj = _finalize_training_plan_artifact(
@@ -814,7 +846,7 @@ def run_coach_brief(
     paths = runtime.paths
 
     producer_hint = (
-        "Run `trailtraining combine` (or `trailtraining run-all`) to generate the required inputs."
+        "Run `trailtraining run-all-intervals` (or `run-all`) to fetch and combine your data first."
     )
     coach_paths = resolve_input_paths(
         input_path,
@@ -836,6 +868,11 @@ def run_coach_brief(
         coach_paths.summary_path.parent,
         source_data.combined,
     )
+    calendar = resolve_plan_calendar(
+        source_data.combined, plan_start=parse_plan_start(cfg.plan_start)
+    )
+    if stale_note := calendar.stale_data_message():
+        log.warning("%s", stale_note)
     detail_days = max(
         1,
         min(
@@ -872,6 +909,7 @@ def run_coach_brief(
             detail_days,
             output_path,
             prompting_dir=paths.prompting_directory,
+            calendar=calendar,
         )
 
     prompt_text = _build_prompt_text(
@@ -887,6 +925,7 @@ def run_coach_brief(
         max_chars=cfg.max_chars,
         detail_days=detail_days,
         plan_days=cfg.plan_days,
+        calendar=calendar,
     )
     api_kwargs: dict[str, Any] = {
         "model": cfg.model,
@@ -910,6 +949,7 @@ def run_coach_brief(
             output_path,
             prompting_dir=paths.prompting_directory,
             effective=effective,
+            calendar=calendar,
         )
 
     resp = _call_with_param_fallback(client, api_kwargs)

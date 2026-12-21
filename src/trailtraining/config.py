@@ -10,6 +10,14 @@ def _env(name: str, default: str = "") -> str:
     return (os.getenv(name, default) or "").strip()
 
 
+def _env_int(name: str, default: int = 0) -> int:
+    raw = _env(name)
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        return default
+
+
 @dataclass(frozen=True)
 class AppPaths:
     base_dir: Path
@@ -56,7 +64,7 @@ def current() -> RuntimeConfig:
     base_dir = _resolve_base_dir()
     return RuntimeConfig(
         paths=_build_paths(base_dir),
-        strava_id=int(_env("STRAVA_CLIENT_ID", "0") or "0"),
+        strava_id=_env_int("STRAVA_CLIENT_ID", 0),
         strava_secret=_env("STRAVA_CLIENT_SECRET"),
         strava_redirect_uri=_env("STRAVA_REDIRECT_URI", "http://127.0.0.1:5000/authorization"),
         garmin_email=_env("GARMIN_EMAIL"),

@@ -5,15 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "trailtraining"
 version = "0.1.0"
-description = "Pipelines for Garmin/Strava + fatigue modeling"
+description = "Local-first training planner: Strava + Intervals.icu/Garmin data, readiness forecasts, and auditable AI coaching plans"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "Cameron" }]
 keywords = ["data-pipeline", "strava", "garmin", "etl", "llm-evaluation", "cli"]
 dependencies = [
   "requests>=2.31",
-  "Flask>=2.3",
   "openai>=1.0.0",
   "pydantic>=2.8",
 ]
@@ -32,6 +31,9 @@ dev = [
   "mypy>=1.8",
   "types-requests>=2.31",
   "pydantic>=2.8",
+]
+garmin = [
+  "garmindb",
 ]
 analysis = [
   "numpy>=1.26",
@@ -56,7 +58,6 @@ plugins = ["pydantic.mypy"]
 module = [
   "garmindb.*",
   "openai",
-  "flask",
 ]
 ignore_missing_imports = true
 
@@ -115,7 +116,7 @@ skip_covered = true
 fail_under = 70
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py310"
 line-length = 100
 
 [tool.ruff.lint]
@@ -123,6 +124,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 ignore = [
   "E501",
   "UP007",
+  "UP038",  # isinstance(x, (A, B)) is fine; rule is deprecated upstream
 ]
 
 [tool.ruff.format]

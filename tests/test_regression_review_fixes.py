@@ -157,7 +157,8 @@ def test_load_deterministic_forecast_has_no_hidden_side_effects(tmp_path: Path) 
 def test_get_or_create_deterministic_forecast_logs_save_failures_but_returns_payload(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
-    from typing import Any, Callable
+    from collections.abc import Callable
+    from typing import Any
 
     from trailtraining.llm import coach_io
 

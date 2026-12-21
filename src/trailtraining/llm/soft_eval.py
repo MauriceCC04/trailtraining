@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Optional, TypedDict
 
 from trailtraining.contracts import SoftAssessmentArtifact
+from trailtraining.llm.defaults import DEFAULT_SOFT_EVAL_MODEL
 from trailtraining.llm.rubrics import (
     DEFAULT_PRIMARY_GOAL,
     _normalize_style,
@@ -48,7 +49,7 @@ class _FewShotExample(TypedDict):
 @dataclass(frozen=True)
 class SoftEvalConfig:
     enabled: bool = False
-    model: str = "anthropic/claude-sonnet-4"
+    model: str = DEFAULT_SOFT_EVAL_MODEL
     reasoning_effort: str = "medium"
     verbosity: str = "medium"
     temperature: Optional[float] = None

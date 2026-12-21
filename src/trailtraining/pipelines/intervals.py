@@ -63,7 +63,17 @@ def _auth_headers() -> dict[str, str]:
 def _request_with_retry(
     session: requests.Session, method: str, url: str, **kwargs: Any
 ) -> requests.Response:
-    return request_with_retry(session, method, url, service_name="Intervals.icu", **kwargs)
+    return request_with_retry(
+        session,
+        method,
+        url,
+        service_name="Intervals.icu",
+        auth_hint=(
+            "Check INTERVALS_API_KEY and INTERVALS_ATHLETE_ID in your profile "
+            "(intervals.icu > Settings > Developer Settings)."
+        ),
+        **kwargs,
+    )
 
 
 def fetch_wellness(oldest: str, newest: str) -> list[dict[str, Any]]:

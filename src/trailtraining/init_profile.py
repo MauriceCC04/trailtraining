@@ -1,0 +1,226 @@
+"""`trailtraining init`: create ~/.trailtraining/profiles/<profile>.env.
+
+Interactive by default (secrets are typed without echo). With --template, or
+when stdin is not a terminal, writes a commented template to fill in by hand.
+"""
+
+from __future__ import annotations
+
+import getpass
+import os
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Optional
+
+from trailtraining.llm.defaults import DEFAULT_GENERATION_MODEL, DEFAULT_SOFT_EVAL_MODEL
+from trailtraining.util.errors import ConfigError
+
+InputFn = Callable[[str], str]
+
+PLAN_DAY_CHOICES = ("7", "14", "21", "28")
+
+
+def profile_path(profile: str) -> Path:
+    return Path.home() / ".trailtraining" / "profiles" / f"{profile}.env"
+
+
+def quote_env_value(value: str) -> str:
+    """Quote a value so trailtraining's .env loader reads it back unchanged."""
+    if '"' not in value and "\\" not in value:
+        return f'"{value}"'
+    if "'" not in value:
+        return f"'{value}'"
+    return '"' + value.replace('"', '\\"') + '"'
+
+
+TEMPLATE = f"""# TrailTraining profile. Lines starting with # are comments.
+# Fill in the values, then run: trailtraining --profile {{profile}} doctor
+
+# --- Strava (required) -------------------------------------------------------
+# Create an API app at https://www.strava.com/settings/api
+# (set "Authorization Callback Domain" to 127.0.0.1).
+STRAVA_CLIENT_ID=""
+STRAVA_CLIENT_SECRET=""
+# Optional; change the port if 5000 is busy (macOS AirPlay Receiver uses it).
+# STRAVA_REDIRECT_URI="http://127.0.0.1:5000/authorization"
+
+# --- Wellness data: Intervals.icu (recommended) --------------------------------
+# intervals.icu > Settings > Developer Settings
+INTERVALS_API_KEY=""
+INTERVALS_ATHLETE_ID="0"
+
+# --- ...or Garmin via GarminDb (pip install "trailtraining[garmin]") ----------
+# GARMIN_EMAIL=""
+# GARMIN_PASSWORD=""
+# TRAILTRAINING_WELLNESS_PROVIDER="garmin"
+
+# --- AI coaching (optional) ---------------------------------------------------
+# https://openrouter.ai/keys
+OPENROUTER_API_KEY=""
+# TRAILTRAINING_LLM_MODEL="{DEFAULT_GENERATION_MODEL}"
+# TRAILTRAINING_SOFT_EVAL_MODEL="{DEFAULT_SOFT_EVAL_MODEL}"
+
+# --- Coaching preferences -----------------------------------------------------
+TRAILTRAINING_PRIMARY_GOAL=""
+TRAILTRAINING_LIFESTYLE_NOTES=""
+TRAILTRAINING_PLAN_DAYS="7"   # 7, 14, 21 or 28
+"""
+
+
+def render_profile(values: dict[str, str]) -> str:
+    lines = ["# TrailTraining profile, created by `trailtraining init`.", ""]
+    groups = [
+        ("Strava", ["STRAVA_CLIENT_ID", "STRAVA_CLIENT_SECRET", "STRAVA_REDIRECT_URI"]),
+        (
+            "Wellness data",
+            [
+                "TRAILTRAINING_WELLNESS_PROVIDER",
+                "INTERVALS_API_KEY",
+                "INTERVALS_ATHLETE_ID",
+                "GARMIN_EMAIL",
+                "GARMIN_PASSWORD",
+            ],
+        ),
+        ("AI coaching", ["OPENROUTER_API_KEY"]),
+        (
+            "Coaching preferences",
+            [
+                "TRAILTRAINING_PRIMARY_GOAL",
+                "TRAILTRAINING_LIFESTYLE_NOTES",
+                "TRAILTRAINING_PLAN_DAYS",
+            ],
+        ),
+    ]
+    for title, keys in groups:
+        present = [k for k in keys if values.get(k)]
+        if not present:
+            continue
+        lines.append(f"# --- {title}")
+        lines.extend(f"{k}={quote_env_value(values[k])}" for k in present)
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(path, 0o600)
+
+
+def _ask(
+    input_fn: InputFn,
+    prompt: str,
+    *,
+    default: str = "",
+    required: bool = False,
+    validate: Optional[Callable[[str], Optional[str]]] = None,
+) -> str:
+    suffix = f" [{default}]" if default else ""
+    while True:
+        value = input_fn(f"{prompt}{suffix}: ").strip() or default
+        if not value and required:
+            print("  This one is required.")
+            continue
+        if value and validate is not None:
+            problem = validate(value)
+            if problem:
+                print(f"  {problem}")
+                continue
+        return value
+
+
+def _digits(value: str) -> Optional[str]:
+    return None if value.isdigit() else "Expected a number (the Client ID on Strava's API page)."
+
+
+def _choice(options: tuple[str, ...]) -> Callable[[str], Optional[str]]:
+    def check(value: str) -> Optional[str]:
+        return None if value in options else f"Choose one of: {', '.join(options)}."
+
+    return check
+
+
+def collect_values(input_fn: InputFn, secret_fn: InputFn) -> dict[str, str]:
+    values: dict[str, str] = {}
+
+    print("\nStrava API app (https://www.strava.com/settings/api)")
+    values["STRAVA_CLIENT_ID"] = _ask(input_fn, "  Client ID", required=True, validate=_digits)
+    values["STRAVA_CLIENT_SECRET"] = _ask(secret_fn, "  Client Secret (hidden)", required=True)
+
+    print("\nWellness data (sleep, resting HR, HRV)")
+    provider = _ask(
+        input_fn,
+        "  Source: intervals or garmin",
+        default="intervals",
+        validate=_choice(("intervals", "garmin")),
+    )
+    values["TRAILTRAINING_WELLNESS_PROVIDER"] = provider
+    if provider == "intervals":
+        print("  (intervals.icu > Settings > Developer Settings)")
+        values["INTERVALS_API_KEY"] = _ask(secret_fn, "  Intervals API key (hidden)", required=True)
+        values["INTERVALS_ATHLETE_ID"] = _ask(input_fn, "  Intervals athlete ID", default="0")
+    else:
+        values["GARMIN_EMAIL"] = _ask(input_fn, "  Garmin Connect email", required=True)
+        values["GARMIN_PASSWORD"] = _ask(
+            secret_fn, "  Garmin Connect password (hidden)", required=True
+        )
+
+    print("\nAI coaching (optional; press Enter to skip)")
+    values["OPENROUTER_API_KEY"] = _ask(secret_fn, "  OpenRouter API key (hidden)")
+    values["TRAILTRAINING_PRIMARY_GOAL"] = _ask(
+        input_fn, "  Goal, e.g. '50k trail race, 2500m, on 2027-05-15'"
+    )
+    values["TRAILTRAINING_LIFESTYLE_NOTES"] = _ask(
+        input_fn, "  Schedule constraints, e.g. 'Weekdays road only; long run Saturday'"
+    )
+    values["TRAILTRAINING_PLAN_DAYS"] = _ask(
+        input_fn, "  Plan length in days", default="7", validate=_choice(PLAN_DAY_CHOICES)
+    )
+    return values
+
+
+def run_init(
+    profile: str,
+    *,
+    force: bool = False,
+    template: bool = False,
+    input_fn: InputFn = input,
+    secret_fn: InputFn = getpass.getpass,
+    interactive: Optional[bool] = None,
+) -> Path:
+    path = profile_path(profile)
+    cmd = "trailtraining" if profile == "default" else f"trailtraining --profile {profile}"
+
+    if path.exists() and not force:
+        raise ConfigError(
+            message=f"Profile already exists: {path}",
+            hint=f"Edit it in a text editor, or rerun `{cmd} init --force` to start over.",
+        )
+
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+
+    if template or not interactive:
+        _write_private(path, TEMPLATE.replace("{profile}", profile))
+        print(f"Wrote a template to {path}")
+        print(f"Fill it in, then run: {cmd} doctor")
+        return path
+
+    print(f"Setting up profile '{profile}'. Values are saved to {path} (readable only by you).")
+    values = collect_values(input_fn, secret_fn)
+    _write_private(path, render_profile(values))
+
+    print(f"\n✅ Saved {path}")
+    print("Next steps:")
+    print(f"  {cmd} doctor")
+    print(f"  {cmd} auth-strava")
+    fetch = (
+        "run-all-intervals"
+        if values.get("TRAILTRAINING_WELLNESS_PROVIDER") == "intervals"
+        else "run-all"
+    )
+    print(f"  {cmd} {fetch}")
+    return path

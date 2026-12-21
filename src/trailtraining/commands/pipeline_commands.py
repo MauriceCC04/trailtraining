@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from typing import Any
 
 from trailtraining.commands.common import _run
 
@@ -70,10 +71,67 @@ def cmd_run_all_intervals(args: argparse.Namespace) -> None:
     )
 
 
+def cmd_init(args: argparse.Namespace) -> None:
+    from trailtraining.init_profile import run_init
+
+    def _inner() -> None:
+        run_init(
+            getattr(args, "profile", None) or "default",
+            force=getattr(args, "force", False),
+            template=getattr(args, "template", False),
+        )
+
+    _run(_inner)
+
+
 def cmd_doctor(args: argparse.Namespace) -> None:
     from trailtraining import doctor
 
     _run(doctor.main)
+
+
+def _fmt_num(value: Any, digits: int = 1) -> str:
+    if isinstance(value, (int, float)):
+        return f"{value:.{digits}f}" if digits else str(round(value))
+    return "n/a"
+
+
+def print_forecast_summary(payload: dict[str, Any]) -> None:
+    """Readable summary of a readiness_and_risk_forecast.json payload."""
+    result = payload.get("result") or {}
+    readiness = result.get("readiness") or {}
+    risk = result.get("overreach_risk") or {}
+    inputs = result.get("inputs") or {}
+    drivers = result.get("drivers") or {}
+
+    print(
+        f"Readiness: {_fmt_num(readiness.get('score'), 0)}/100 ({readiness.get('status', '?')})"
+        f"   Overreach risk: {_fmt_num(risk.get('score'), 0)}/100 ({risk.get('level', '?')})"
+        f"   as of {result.get('date', '?')}"
+    )
+
+    load7 = inputs.get("training_load_7d_hours")
+    base = inputs.get("training_load_rolling7_mean_hours")
+    base_std = inputs.get("training_load_rolling7_std_hours")
+    line = f"7-day load: {_fmt_num(load7)} h"
+    if isinstance(base, (int, float)):
+        line += f" (typical week {_fmt_num(base)}"
+        line += f" ± {_fmt_num(base_std)} h)" if isinstance(base_std, (int, float)) else " h)"
+    if isinstance(inputs.get("atl_load_hours"), (int, float)):
+        line += (
+            f"   fatigue (ATL) {_fmt_num(inputs.get('atl_load_hours'), 2)}"
+            f" · fitness (CTL) {_fmt_num(inputs.get('ctl_load_hours'), 2)}"
+            f" · form (TSB) {_fmt_num(inputs.get('tsb_load_hours'), 2)}"
+        )
+    print(line)
+
+    label = inputs.get("recovery_capability_label")
+    if label:
+        print(f"Recovery data: {label}")
+    for title, key in (("Readiness drivers", "readiness"), ("Risk drivers", "overreach_risk")):
+        items = [str(x) for x in (drivers.get(key) or []) if str(x).strip()]
+        if items:
+            print(f"{title}: " + "; ".join(items[:3]))
 
 
 def cmd_forecast(args: argparse.Namespace) -> None:
@@ -81,8 +139,8 @@ def cmd_forecast(args: argparse.Namespace) -> None:
 
     def _inner() -> None:
         result = run_forecasts(input_dir=args.input, output_path=args.output)
-        print(f"[Saved] {result['saved']}")
-        print(result["result"])
+        print_forecast_summary(result["result"])
+        print(f"[Saved] {result['saved']} (full details)")
 
     _run(_inner)
 

@@ -271,6 +271,7 @@ def cmd_coach(args: argparse.Namespace) -> None:
             primary_goal=primary_goal,
             plan_days=getattr(args, "plan_days", None) or base_cfg.plan_days,
             lifestyle_notes=lifestyle_notes,
+            plan_start=getattr(args, "plan_start", None) or base_cfg.plan_start,
         )
         text, out_path = run_coach_brief(
             prompt=args.prompt,
@@ -394,8 +395,10 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
 
         print("==> Step 2/6: forecast")
         forecast_result = run_forecasts(input_dir=str(prompting_dir), output_path=None)
+        from trailtraining.commands.pipeline_commands import print_forecast_summary
+
+        print_forecast_summary(forecast_result["result"])
         print(f"[Saved] {forecast_result['saved']}")
-        print(forecast_result["result"])
 
         print("==> Step 3/6: coach training-plan")
         base_cfg = CoachConfig.from_env()
@@ -421,6 +424,7 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
             primary_goal=primary_goal,
             plan_days=getattr(args, "plan_days", None) or 28,
             lifestyle_notes=lifestyle_notes,
+            plan_start=getattr(args, "plan_start", None) or base_cfg.plan_start,
         )
         plan_text, raw_plan_path = run_coach_brief(
             prompt="training-plan",

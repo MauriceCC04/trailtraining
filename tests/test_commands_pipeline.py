@@ -119,7 +119,15 @@ def test_forecast_command_prints_saved_path_and_result(monkeypatch, capsys):
         "forecast",
         run_forecasts=lambda input_dir, output_path: {
             "saved": output_path,
-            "result": f"forecast from {input_dir}",
+            "result": {
+                "result": {
+                    "date": f"as-of-{input_dir}",
+                    "readiness": {"score": 70.0, "status": "steady"},
+                    "overreach_risk": {"score": 20.0, "level": "low"},
+                    "inputs": {},
+                    "drivers": {},
+                }
+            },
         },
     )
 
@@ -127,4 +135,5 @@ def test_forecast_command_prints_saved_path_and_result(monkeypatch, capsys):
 
     out = capsys.readouterr().out
     assert "[Saved] out.json" in out
-    assert "forecast from in-dir" in out
+    assert "Readiness: 70/100 (steady)" in out
+    assert "as of as-of-in-dir" in out

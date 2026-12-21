@@ -3,8 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from trailtraining.util.errors import TrailTrainingError
 
@@ -12,18 +12,35 @@ log = logging.getLogger(__name__)
 
 
 def _run(func: Callable[[], None]) -> None:
+    """Run a command, turning exceptions into short messages and exit codes.
+
+    Full tracebacks are only shown with --log-level DEBUG.
+    """
     try:
         func()
     except SystemExit:
         raise
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        raise SystemExit(130) from None
     except TrailTrainingError as err:
-        log.error("%s", err.message)
+        log.debug("Command failed", exc_info=True)
         print(f"Error: {err.message}", file=sys.stderr)
         if err.hint:
             print(f"Hint: {err.hint}", file=sys.stderr)
         raise SystemExit(err.exit_code) from err
     except Exception as err:
-        log.exception("Unhandled error")
+        log.debug("Unhandled error", exc_info=True)
+        detail = str(err).strip()
+        print(
+            f"Error: unexpected {type(err).__name__}" + (f": {detail}" if detail else ""),
+            file=sys.stderr,
+        )
+        print(
+            "Hint: rerun with --log-level DEBUG to see the full traceback. "
+            "If it looks like a bug, please report it.",
+            file=sys.stderr,
+        )
         raise SystemExit(1) from err
 
 

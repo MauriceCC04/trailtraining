@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from trailtraining import config
@@ -225,7 +225,7 @@ def main() -> None:
         last_date = _as_date(combined[-1]["date"])
         if last_date:
             rollups = {
-                "generated_at": datetime.utcnow().isoformat() + "Z",
+                "generated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z",
                 "windows": {
                     "7": _compute_rollup(combined, end_date=last_date, window_days=7),
                     "28": _compute_rollup(combined, end_date=last_date, window_days=28),

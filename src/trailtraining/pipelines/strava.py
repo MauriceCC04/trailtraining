@@ -59,7 +59,16 @@ def _parse_strava_datetime(s: Optional[str]) -> Optional[datetime]:
 def _request_with_retry(
     session: requests.Session, method: str, url: str, **kwargs: Any
 ) -> requests.Response:
-    return request_with_retry(session, method, url, service_name="Strava", **kwargs)
+    profile = os.getenv("TRAILTRAINING_PROFILE", "default")
+    prefix = "trailtraining" if profile == "default" else f"trailtraining --profile {profile}"
+    return request_with_retry(
+        session,
+        method,
+        url,
+        service_name="Strava",
+        auth_hint=f"Your Strava sign-in has expired or was revoked. Run `{prefix} auth-strava --force`.",
+        **kwargs,
+    )
 
 
 def _api_get(
