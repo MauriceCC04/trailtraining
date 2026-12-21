@@ -41,6 +41,9 @@ def test_interactive_init_writes_private_profile(home: Path, capsys) -> None:
         "12345",  # client id
         "intervals",  # provider
         "",  # athlete id -> default 0
+        "250",  # invalid max HR -> re-asked
+        "188",  # max HR
+        "",  # resting HR -> skipped
         "50k trail on 2027-05-15",  # goal
         "",  # lifestyle notes
         "10",  # invalid plan days -> re-asked
@@ -56,6 +59,8 @@ def test_interactive_init_writes_private_profile(home: Path, capsys) -> None:
     assert 'STRAVA_CLIENT_ID="12345"' in text
     assert 'INTERVALS_ATHLETE_ID="0"' in text
     assert 'TRAILTRAINING_PLAN_DAYS="28"' in text
+    assert 'TRAILTRAINING_MAX_HR="188"' in text
+    assert "TRAILTRAINING_RESTING_HR" not in text
     assert "OPENROUTER_API_KEY" not in text  # skipped
     out = capsys.readouterr().out
     assert "trailtraining --profile me run-all-intervals" in out

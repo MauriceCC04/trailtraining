@@ -180,6 +180,45 @@ def _check_ai(r: _Report) -> bool:
     return has_key
 
 
+def _check_effort_model(r: _Report, prompting: Path, fetch_cmd: str) -> None:
+    from trailtraining.util.state import load_json
+
+    try:
+        rollups = load_json(prompting / "combined_rollups.json", default=None)
+    except TrailTrainingError:
+        rollups = None
+    model = rollups.get("effort_model") if isinstance(rollups, dict) else None
+    if not isinstance(model, dict):
+        r.warn("Effort scoring uses the old model", f"rerun `{fetch_cmd}` to update it")
+        r.suggest(fetch_cmd)
+        return
+
+    hr = model.get("heart_rate_profile") or {}
+    counts = model.get("activities_scored") or {}
+    by_hr, by_sport = counts.get("heart_rate", 0), counts.get("sport_default", 0)
+    if not hr.get("usable"):
+        r.warn(
+            "Effort scoring has no heart-rate profile",
+            "set TRAILTRAINING_MAX_HR and TRAILTRAINING_RESTING_HR in your profile "
+            f"({by_sport} activities use sport defaults)",
+        )
+        return
+
+    detail = (
+        f"max {round(hr['max_hr'])} bpm ({hr.get('max_hr_source')}), "
+        f"resting {round(hr['resting_hr'])} bpm ({hr.get('resting_hr_source')}); "
+        f"{by_hr} activities by heart rate, {by_sport} by sport"
+    )
+    estimated_max = str(hr.get("max_hr_source", "")).startswith("estimated")
+    if estimated_max and int(hr.get("max_hr_sample_size") or 0) < 20:
+        r.warn(
+            "Heart-rate profile is a rough estimate",
+            detail + ". Set TRAILTRAINING_MAX_HR if you know your max heart rate",
+        )
+    else:
+        r.ok("Effort scoring", detail)
+
+
 def _check_data(
     r: _Report, cmd: str, provider: Optional[str], has_key: bool, *, today: date
 ) -> None:
@@ -215,6 +254,8 @@ def _check_data(
         r.suggest(fetch_cmd)
     else:
         r.ok("Training data", f"{len(combined)} days, latest {latest}")
+
+    _check_effort_model(r, prompting, fetch_cmd)
 
     if (prompting / "readiness_and_risk_forecast.json").exists():
         r.ok("Forecast", "readiness_and_risk_forecast.json")

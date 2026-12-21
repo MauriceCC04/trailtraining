@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 from trailtraining import config
 from trailtraining.data.personal_profile import build_formatted_personal_profile
+from trailtraining.metrics.effort import annotate_combined
 from trailtraining.metrics.training_load import (
     activity_training_load_hours,
     latest_atl_ctl_tsb,
@@ -215,6 +216,23 @@ def main() -> None:
             }
         )
 
+    # Score each activity's effort once, here, so every report uses the same numbers.
+    effort_model = annotate_combined(combined)
+    hr_profile = effort_model["heart_rate_profile"]
+    scored = effort_model["activities_scored"]
+    if scored["heart_rate"] or scored["sport_default"]:
+        if hr_profile.get("usable"):
+            print(
+                f"Effort scoring: {scored['heart_rate']} activities by heart rate "
+                f"(max {round(hr_profile['max_hr'])}, resting {round(hr_profile['resting_hr'])}), "
+                f"{scored['sport_default']} by sport default"
+            )
+        else:
+            print(
+                "Effort scoring: no usable heart-rate profile yet; using sport defaults. "
+                "Set TRAILTRAINING_MAX_HR / TRAILTRAINING_RESTING_HR in your profile to improve it."
+            )
+
     out_summary = paths.prompting_directory / "combined_summary.json"
     save_json(out_summary, combined, compact=True)
 
@@ -235,6 +253,7 @@ def main() -> None:
             load_model = latest_atl_ctl_tsb(combined)
             if load_model is not None:
                 rollups["load_model"] = load_model
+            rollups["effort_model"] = effort_model
 
             save_json(out_rollups, rollups, compact=True)
             rollups_written = True

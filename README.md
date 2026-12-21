@@ -85,13 +85,17 @@ It also preserves separate original and revised evaluation artifacts so you can 
 
 ## What the load model does
 
-The base daily load signal is intentionally simple and robust:
+Load is measured in **effort-hours**: `1.0` = one hour of easy aerobic effort.
 
 ```text
-training_load_hours = moving_time_hours × load_factor
+training_load_hours = moving_time_hours × effort_factor
 ```
 
-Where `load_factor` is derived from average HR / max HR when available, and falls back to `1.0` otherwise.
+The effort factor is scored once per activity when your data is combined, and stored on the activity in `combined_summary.json` (`training_load_hours`, `load_factor`, `load_basis`, `intensity_hrr`), so every report uses the same numbers:
+
+* **With heart rate**: intensity is your share of heart-rate reserve, `(avg HR − resting HR) / (max HR − resting HR)`, weighted with the TRIMP curve so hard efforts count disproportionately more. Roughly: recovery jog 0.6, easy run 1.0, threshold 2.1, VO2max work 2.6 effort-hours per hour.
+* **Without heart rate**: a per-sport default that assumes easy-to-moderate effort on the same scale (run 1.0, trail run 1.1, ride 0.8, hike 0.75, walk 0.45, strength 0.6, yoga 0.3, ...).
+* **Your heart-rate range**: set `TRAILTRAINING_MAX_HR` and `TRAILTRAINING_RESTING_HR` in your profile if you know them. Otherwise max HR is estimated from your activity peaks (98th percentile, so one sensor spike doesn't count) and resting HR from the median of recent wellness days. `doctor` shows the values in use and where they came from.
 
 That raw daily load is then used in two places:
 
@@ -178,6 +182,10 @@ TRAILTRAINING_SOFT_EVAL_MODEL="anthropic/claude-haiku-4.5"  # default if unset
 TRAILTRAINING_PRIMARY_GOAL="21k trail race, 1500m elevation on September 15 2026"
 TRAILTRAINING_LIFESTYLE_NOTES="Weekdays: road runs or cycling only. One long mountain day on Saturday or Sunday."
 TRAILTRAINING_PLAN_DAYS="7"   # 7, 14, 21, or 28
+
+# Heart rate (optional; estimated from your data if unset)
+TRAILTRAINING_MAX_HR="188"
+TRAILTRAINING_RESTING_HR="48"
 ```
 
 **`TRAILTRAINING_PRIMARY_GOAL`** accepts any free-form description of your target. If it contains a recognisable date (e.g. `July 30 2026`, `2026-09-12`, `in April`), the CLI automatically computes weeks-to-race and injects a recommended training phase (base / build / peak / taper) into every generated plan.
