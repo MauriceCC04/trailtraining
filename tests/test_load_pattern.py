@@ -326,3 +326,57 @@ def test_short_sessions_do_not_get_long_run_fueling() -> None:
     before_long = targets_for_day(day("easy", 55), weight=None, next_day=day("long", 145))
     assert before_long.band == "moderate" and before_long.notes
     assert targets_for_day(day("easy", 55), weight=None, next_day=day("long", 160)).band == "high"
+
+
+@pytest.mark.parametrize(
+    "prompt", ["race-fueling", "meal-plan", "recovery-status", "session-review"]
+)
+def test_reports_are_markdown_and_keep_the_saved_plan(prompt: str, tmp_path) -> None:
+    import json
+
+    from trailtraining.llm.coach_prompting import build_prompt_text
+    from trailtraining.llm.prompt_extras import build_prompt_extras
+
+    plan = {
+        "plan": {
+            "days": [
+                {"date": "2026-12-20", "title": "Old run", "duration_minutes": 30},
+                {
+                    "date": "2026-12-26",
+                    "title": "Long easy trail run",
+                    "session_type": "long",
+                    "duration_minutes": 145,
+                    "terrain": "Trail; aim for about 600 m climbing",
+                },
+                {"date": "2026-12-28", "is_rest_day": True, "session_type": "rest"},
+            ]
+        }
+    }
+    (tmp_path / "coach_brief_training-plan.json").write_text(json.dumps(plan))
+    history = _history(ATHLETE)
+
+    def text(name: str) -> str:
+        return build_prompt_text(
+            name,
+            {},
+            {"windows": {"7": {"activities": {"total_moving_time_hours": 4.3}}}},
+            history,
+            None,
+            style="trail",
+            primary_goal="21k trail race",
+            lifestyle_notes="",
+            max_chars=0,
+            detail_days=7,
+            extra_sections=build_prompt_extras(name, history, tmp_path, goal="", today=MONDAY),
+        )
+
+    report = text(prompt)
+    assert "Never output JSON" in report
+    assert "Long easy trail run, 145 min; Trail; aim for about 600 m climbing" in report
+    assert "2026-12-28: rest" in report and "Old run" not in report
+    for plan_only in ("plan.days", "MUST satisfy", "MAX_RAMP_PCT", "MUST cite signal_ids"):
+        assert plan_only not in report
+
+    training = text("training-plan")
+    assert "plan.days" in training and "MAX_RAMP_PCT" in training
+    assert "Never output JSON" not in training and "Current training plan (fixed" not in training
