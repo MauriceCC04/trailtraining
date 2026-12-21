@@ -27,7 +27,7 @@ from trailtraining.llm.soft_eval import (
     _normalize_verdict,
     evaluate_training_plan_soft,
 )
-from trailtraining.util.state import load_json
+from trailtraining.util.state import PLAN_HINT, load_json, load_model_artifact
 
 log = logging.getLogger(__name__)
 
@@ -391,8 +391,7 @@ def evaluate_training_plan_quality_file(
     soft_eval_runs: int = 1,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     p = Path(coach_json_path).expanduser().resolve()
-    raw_obj = load_json(p, default=None)
-    obj = TrainingPlanArtifact.model_validate(raw_obj)
+    obj = load_model_artifact(p, TrainingPlanArtifact, what="training plan", hint=PLAN_HINT)
 
     if primary_goal and primary_goal.strip():
         obj.meta.primary_goal = primary_goal.strip()

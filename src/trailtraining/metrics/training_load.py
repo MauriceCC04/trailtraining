@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
+from datetime import date, timedelta
 from typing import Any, Optional
+
+from trailtraining.util.dates import _as_date
 
 
 def _clamp(x: float, lo: float, hi: float) -> float:
@@ -64,12 +67,39 @@ def _ewma_update(prev: float, x: float, tau_days: float) -> float:
 
 def build_daily_training_load_series(
     combined: list[dict[str, Any]],
+    *,
+    fill_missing_days: bool = True,
 ) -> list[tuple[str, float]]:
-    out: list[tuple[str, float]] = []
+    """Return ``(iso_date, load_h)`` per calendar day, oldest first.
+
+    ``combined_summary.json`` only has entries for days with sleep or activity
+    data. Load models must step through *calendar* days, so by default every
+    missing day between the first and last date is filled with zero load
+    (no recorded training). Without this, a "7-day" window over sparse data
+    would span weeks, and ATL would not decay on days off.
+
+    Entries sharing a date are summed; entries without a parseable date are
+    ignored.
+    """
+    loads: dict[date, float] = {}
     for day in combined:
-        ds = day.get("date")
-        if isinstance(ds, str):
-            out.append((ds, float(day_training_load_hours(day))))
+        d = _as_date(day.get("date"))
+        if d is None:
+            continue
+        loads[d] = loads.get(d, 0.0) + float(day_training_load_hours(day))
+
+    if not loads:
+        return []
+
+    if not fill_missing_days:
+        return [(d.isoformat(), loads[d]) for d in sorted(loads)]
+
+    first, last = min(loads), max(loads)
+    out: list[tuple[str, float]] = []
+    current = first
+    while current <= last:
+        out.append((current.isoformat(), loads.get(current, 0.0)))
+        current += timedelta(days=1)
     return out
 
 

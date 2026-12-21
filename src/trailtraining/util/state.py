@@ -7,11 +7,14 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Union
+from typing import Any, TypeVar, Union
 
-from trailtraining.util.errors import ArtifactError
+from pydantic import BaseModel, ValidationError
+
+from trailtraining.util.errors import ArtifactError, MissingArtifactError
 
 PathLike = Union[str, Path]
+ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 def load_json(path: PathLike, default: Any = None) -> Any:
@@ -30,6 +33,45 @@ def load_json(path: PathLike, default: Any = None) -> Any:
             message=f"Could not read {p}",
             hint=str(err),
         ) from err
+
+
+def load_model_artifact(
+    path: PathLike,
+    model: type[ModelT],
+    *,
+    what: str,
+    hint: str,
+) -> ModelT:
+    """Load a JSON artifact and validate it, with errors a user can act on.
+
+    Missing files raise MissingArtifactError (with ``hint`` saying which command
+    produces it); files that don't match the contract raise ArtifactError naming
+    the first problem instead of a long pydantic dump.
+    """
+    p = Path(path).expanduser()
+    raw = load_json(p, default=None)
+    if raw is None:
+        raise MissingArtifactError(message=f"No {what} found at {p}", hint=hint)
+    try:
+        return model.model_validate(raw)
+    except ValidationError as err:
+        first = err.errors()[0]
+        loc = ".".join(str(part) for part in first.get("loc", ())) or "(root)"
+        count = err.error_count()
+        raise ArtifactError(
+            message=(
+                f"{p.name} is not a valid {what}: {loc}: {first.get('msg')}"
+                + (f" (+{count - 1} more problem(s))" if count > 1 else "")
+            ),
+            hint="Regenerate the file, or check that the path points at the right file.",
+        ) from err
+
+
+PLAN_HINT = "Run `trailtraining coach --prompt training-plan` first, or pass --input <plan.json>."
+EVAL_REPORT_HINT = (
+    "Run `trailtraining eval-coach` first (add --soft-eval for AI feedback), "
+    "or pass --report <eval_report.json>."
+)
 
 
 def atomic_write_text(path: PathLike, text: str) -> None:

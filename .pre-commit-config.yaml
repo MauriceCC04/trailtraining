@@ -24,6 +24,5 @@ repos:
         files: ^src/trailtraining/|^tests/
         additional_dependencies:
           - types-requests
-          - Flask
           - openai
           - pydantic

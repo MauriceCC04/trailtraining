@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - name: Checkout
@@ -90,7 +90,7 @@ jobs:
             --cov-branch \
             --cov-report=term-missing \
             --cov-report=xml \
-            --junitxml=pytest-${{ matrix.python-version }}.xml \
+            --junitxml=pytest-${{ matrix.python-version }}.xml
       - name: Coverage gate (data pipeline)
         if: matrix.python-version == '3.11'
         run: |

@@ -6,7 +6,11 @@ A local-first Python CLI that turns Strava, Garmin, and Intervals.icu data into 
 
 Most AI coaching tools are generic and unverifiable. `trailtraining` is an attempt to build something better: every output is grounded in local data, checked against explicit constraints, and revisable from its own evaluation report.
 
-→ **No API keys needed to inspect the artifact shapes.** Check out [`demo/`](demo)
+→ **No API keys needed to inspect the artifact shapes.** Check out [`demo/`](demo), or score the demo plan locally right after installing:
+
+```bash
+trailtraining eval-coach --input demo/plans/coach_brief_training-plan.json --rollups demo/rollups/combined_rollups.json
+```
 
 ---
 
@@ -94,6 +98,7 @@ That raw daily load is then used in two places:
 1. **Forecast scoring**
 
    * readiness / overreach risk use recent 7-day load against a prior rolling 7-day baseline
+   * windows are calendar days: days with no activity and no wellness data count as zero load
    * this is the main deterministic scoring input today
 
 2. **Load model state**
@@ -143,16 +148,18 @@ This means the project supports both:
 
 ## Setup
 
-**Requirements:** Python 3.9+, a Strava API application, one wellness source (GarminDB or Intervals.icu), an OpenRouter API key.
+**Requirements:** Python 3.10+, a Strava API application, one wellness source (GarminDB or Intervals.icu), an OpenRouter API key.
 
 ```bash
 git clone https://github.com/MauriceCC04/trailtraining.git
 cd trailtraining
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e .
+pip install -e .            # add [garmin] to also install GarminDb
+trailtraining --profile alice init     # asks for your keys and writes the profile file
+trailtraining --profile alice doctor   # checks everything and tells you the next command
 ```
 
-Profiles load from `~/.trailtraining/profiles/<profile>.env`:
+Profiles load from `~/.trailtraining/profiles/<profile>.env` (`init` creates it; `init --template` writes a commented template to fill in by hand). Values may be quoted, and `# comments` after a value are ignored:
 
 ```bash
 STRAVA_CLIENT_ID="..."
@@ -164,8 +171,8 @@ INTERVALS_API_KEY="..."
 INTERVALS_ATHLETE_ID="0"
 
 OPENROUTER_API_KEY="sk-or-v1-..."
-TRAILTRAINING_LLM_MODEL="openai/gpt-4.1-mini"
-TRAILTRAINING_SOFT_EVAL_MODEL="anthropic/claude-haiku-4.5"
+TRAILTRAINING_LLM_MODEL="openai/gpt-5.4-mini"              # default if unset
+TRAILTRAINING_SOFT_EVAL_MODEL="anthropic/claude-haiku-4.5"  # default if unset
 
 # Coaching preferences
 TRAILTRAINING_PRIMARY_GOAL="21k trail race, 1500m elevation on September 15 2026"
@@ -185,7 +192,7 @@ The pipeline uses two models: one for generation (`TRAILTRAINING_LLM_MODEL`) and
 
 As of March 2026:
 
-**Generation model** — must support structured JSON output via OpenRouter's Responses API. In practice, this means **OpenAI models only** (`openai/gpt-4.1-mini`, `openai/gpt-5.4`, etc.). Non-OpenAI models (Gemini, Claude, DeepSeek) fall back to unstructured text through OpenRouter and produce malformed schemas that require expensive repair passes — or fail entirely on 28-day plans.
+**Generation model** — must support structured JSON output via OpenRouter's Responses API. In practice, this means **OpenAI models only** (`openai/gpt-5.4-mini`, `openai/gpt-5.4`, etc.). Non-OpenAI models (Gemini, Claude, DeepSeek) fall back to unstructured text through OpenRouter and produce malformed schemas that require expensive repair passes — or fail entirely on 28-day plans.
 
 **Evaluation model** — less constrained because eval batch schemas are small and simple. Claude Haiku 4.5 (`anthropic/claude-haiku-4.5`) works reliably and is fast/cheap.
 
@@ -193,7 +200,7 @@ As of March 2026:
 
 | Config | Generator | Evaluator | Notes |
 |---|---|---|---|
-| **Reliable + cheap** | `openai/gpt-5.4-mini` | `anthropic/claude-haiku-4.5` | Best default. Structured output works on first call. |
+| **Reliable + cheap** | `openai/gpt-5.4-mini` | `anthropic/claude-haiku-4.5` | Built-in default. Structured output works on first call. |
 | **Highest quality** | `openai/gpt-5.4`      | `anthropic/claude-haiku-4.5` | Better plan quality, same eval. |
 | **Fast iteration** | `openai/gpt-5.4-mini` | `anthropic/claude-haiku-4.5` + `--skip-synthesis` | Skips narrative synthesis LLM call. |
 
@@ -204,8 +211,9 @@ As of March 2026:
 ### Manual workflow
 
 ```bash
-trailtraining --profile alice doctor          # check setup
-trailtraining --profile alice auth-strava     # OAuth flow
+trailtraining --profile alice init            # first time only: create the profile
+trailtraining --profile alice doctor          # check setup; suggests the next command
+trailtraining --profile alice auth-strava     # Strava sign-in (opens your browser)
 trailtraining --profile alice run-all         # ingest + combine
 trailtraining --profile alice forecast        # readiness + overreach risk
 trailtraining --profile alice coach --prompt training-plan
@@ -221,6 +229,14 @@ trailtraining --profile alice run-training-cycle
 ```
 
 Other prompts: `recovery-status`, `meal-plan`, `session-review`.
+
+### Plan dates
+
+Plans start **tomorrow** by default, based on today's real date, not on the last day of your data. Use `--plan-start 2027-01-04` (or `today` / `tomorrow`, or `TRAILTRAINING_PLAN_START` in your profile) to choose another start. If your latest synced data is two or more days old, `forecast`, `coach` and `doctor` warn you and the plan records the gap in its data notes, so run `run-all-intervals` first for an up-to-date plan.
+
+### Errors and troubleshooting
+
+Errors print one line plus a hint saying what to run next. Add `--log-level DEBUG` to any command for full details, and `trailtraining --version` to see which version you have. Slow or rate-limited requests to Strava or Intervals.icu are retried automatically, with a message for each wait.
 
 ---
 
@@ -400,7 +416,7 @@ ruff check .
 
 ## Stack
 
-Python 3.9–3.12 · Pydantic v2 · OpenAI SDK (OpenRouter) · Flask (OAuth callback) · pytest · ruff · mypy
+Python 3.10–3.14 · Pydantic v2 · OpenAI SDK (OpenRouter) · pytest · ruff · mypy
 
 ---
 

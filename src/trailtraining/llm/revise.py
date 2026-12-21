@@ -10,6 +10,7 @@ from typing import Any, Optional
 from trailtraining import config
 from trailtraining.contracts import EvaluationReportArtifact, TrainingPlanArtifact
 from trailtraining.llm.constraints import _extract_effective_constraints
+from trailtraining.llm.defaults import DEFAULT_GENERATION_MODEL, DEFAULT_SOFT_EVAL_MODEL
 from trailtraining.llm.eval import _load_rollups_near
 from trailtraining.llm.guardrails import apply_eval_coach_guardrails
 from trailtraining.llm.presets import _multiweek_addendum
@@ -25,7 +26,12 @@ from trailtraining.llm.shared import (
     training_plan_to_text,
 )
 from trailtraining.llm.soft_eval import SoftEvalConfig, compare_plans
-from trailtraining.util.state import load_json, save_json
+from trailtraining.util.state import (
+    EVAL_REPORT_HINT,
+    PLAN_HINT,
+    load_model_artifact,
+    save_json,
+)
 from trailtraining.util.text import _safe_json_snippet
 
 _make_openrouter_client = make_openrouter_client
@@ -36,7 +42,7 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class RevisePlanConfig:
-    model: str = "openai/gpt-4o"
+    model: str = DEFAULT_GENERATION_MODEL
     reasoning_effort: str = "medium"
     verbosity: str = "medium"
     temperature: Optional[float] = None
@@ -226,7 +232,8 @@ def _pairwise_cfg_for_revision(
     judge_model = (
         str((soft or {}).get("model", "") or "").strip()
         or os.getenv("TRAILTRAINING_SOFT_EVAL_MODEL", "").strip()
-        or cfg.model
+        # Judge with the evaluator's model family, not the generator's.
+        or DEFAULT_SOFT_EVAL_MODEL
     )
     judge_reasoning = (
         os.getenv("TRAILTRAINING_SOFT_EVAL_REASONING_EFFORT", "").strip() or cfg.reasoning_effort
@@ -337,11 +344,12 @@ def run_revise_plan(
     plan_p = Path(input_plan_path).expanduser().resolve()
     report_p = Path(eval_report_path).expanduser().resolve()
 
-    raw_plan = load_json(plan_p, default=None)
-    raw_report = load_json(report_p, default=None)
-
-    plan_obj = TrainingPlanArtifact.model_validate(raw_plan).model_dump(mode="python")
-    report_obj = EvaluationReportArtifact.model_validate(raw_report).model_dump(mode="python")
+    plan_obj = load_model_artifact(
+        plan_p, TrainingPlanArtifact, what="training plan", hint=PLAN_HINT
+    ).model_dump(mode="python")
+    report_obj = load_model_artifact(
+        report_p, EvaluationReportArtifact, what="evaluation report", hint=EVAL_REPORT_HINT
+    ).model_dump(mode="python")
 
     style = _normalize_style((plan_obj.get("meta") or {}).get("style"))
     primary_goal = (

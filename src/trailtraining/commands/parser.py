@@ -18,6 +18,7 @@ from trailtraining.commands.pipeline_commands import (
     cmd_fetch_intervals,
     cmd_fetch_strava,
     cmd_forecast,
+    cmd_init,
     cmd_plan_to_ics,
     cmd_run_all,
     cmd_run_all_intervals,
@@ -71,6 +72,31 @@ def _add_goal_arg(parser: argparse.ArgumentParser) -> None:
         "--goal",
         default=None,
         help="Primary athlete goal used by generation and soft evaluation.",
+    )
+
+
+def _plan_start_value(value: str) -> str:
+    from trailtraining.llm.plan_dates import parse_plan_start
+    from trailtraining.util.errors import ConfigError
+
+    try:
+        parse_plan_start(value)
+    except ConfigError as err:
+        raise argparse.ArgumentTypeError(f"{err.message} ({err.hint})") from err
+    return value
+
+
+def _add_plan_start_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--plan-start",
+        type=_plan_start_value,
+        default=None,
+        dest="plan_start",
+        metavar="DATE",
+        help=(
+            "First day of the plan: YYYY-MM-DD, 'today' or 'tomorrow' "
+            "(default: tomorrow, or TRAILTRAINING_PLAN_START)."
+        ),
     )
 
 
@@ -157,7 +183,21 @@ def _add_soft_eval_args(parser: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="trailtraining", description="TrailTraining CLI")
+    from trailtraining import __version__
+
+    parser = argparse.ArgumentParser(
+        prog="trailtraining",
+        description=(
+            "TrailTraining: turn your Strava + Intervals.icu/Garmin data into readiness "
+            "forecasts and auditable training plans."
+        ),
+        epilog=(
+            "New here? Run `trailtraining --profile <name> init`, then `doctor`. "
+            "Typical flow: run-all-intervals -> forecast -> coach -> eval-coach -> "
+            "revise-plan -> plan-to-ics."
+        ),
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
 
     parser.add_argument(
         "--profile",
@@ -173,9 +213,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("doctor", help="Check configuration + dependencies").set_defaults(
-        func=cmd_doctor
+    init_p = sub.add_parser(
+        "init", help="Create a profile file (~/.trailtraining/profiles/<profile>.env)"
     )
+    init_p.add_argument("--force", action="store_true", help="Overwrite an existing profile.")
+    init_p.add_argument(
+        "--template",
+        action="store_true",
+        help="Write a commented template to fill in by hand instead of asking questions.",
+    )
+    init_p.set_defaults(func=cmd_init)
+
+    sub.add_parser(
+        "doctor", help="Check your setup and data, and suggest the next command"
+    ).set_defaults(func=cmd_doctor)
 
     auth_p = sub.add_parser("auth-strava", help="Run Strava auth flow (opens local server)")
     auth_p.add_argument(
@@ -228,6 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output plan duration in days (default: 7, or TRAILTRAINING_PLAN_DAYS env var).",
     )
     coach_p.add_argument("--max-chars", type=int, default=None)
+    _add_plan_start_arg(coach_p)
     _add_goal_arg(coach_p)
     _add_lifestyle_notes_arg(coach_p)
     _add_input_output_args(
@@ -334,6 +386,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_soft_eval_args(cycle_p)
     cycle_p.add_argument("--days", type=int, default=None)
     cycle_p.add_argument("--max-chars", type=int, default=None)
+    _add_plan_start_arg(cycle_p)
     cycle_p.add_argument(
         "--plan-days",
         type=int,

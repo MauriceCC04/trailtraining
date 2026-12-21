@@ -13,12 +13,28 @@ def test_run_passes_through_success_and_system_exit():
     assert exc.value.code == 3
 
 
-def test_run_logs_and_exits_on_unhandled_exception(caplog):
-    with caplog.at_level(logging.ERROR), pytest.raises(SystemExit) as exc:
+def test_run_reports_unhandled_exception_without_traceback(caplog, capfd):
+    with caplog.at_level(logging.DEBUG), pytest.raises(SystemExit) as exc:
         common._run(lambda: (_ for _ in ()).throw(RuntimeError("boom")))
 
     assert exc.value.code == 1
+    err = capfd.readouterr().err
+    assert "Error: unexpected RuntimeError: boom" in err
+    assert "--log-level DEBUG" in err
+    assert "Traceback" not in err
+    # The traceback is still available at DEBUG level.
     assert "Unhandled error" in caplog.text
+
+
+def test_run_handles_ctrl_c(capfd):
+    def interrupted() -> None:
+        raise KeyboardInterrupt
+
+    with pytest.raises(SystemExit) as exc:
+        common._run(interrupted)
+
+    assert exc.value.code == 130
+    assert "Cancelled." in capfd.readouterr().err
 
 
 def test_run_formats_trailtraining_errors(capfd):

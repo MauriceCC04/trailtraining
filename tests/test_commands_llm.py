@@ -25,6 +25,7 @@ class FakeCoachConfig:
     primary_goal: str | None = None
     plan_days: int = 7
     lifestyle_notes: str = ""
+    plan_start: str | None = None
 
     @classmethod
     def from_env(cls):

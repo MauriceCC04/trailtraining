@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -17,9 +17,12 @@ from trailtraining.contracts import (
     ForecastResultArtifact,
     ForecastRisk,
 )
-from trailtraining.metrics.training_load import day_training_load_hours, latest_atl_ctl_tsb
+from trailtraining.metrics.training_load import (
+    build_daily_training_load_series,
+    latest_atl_ctl_tsb,
+)
 from trailtraining.util.dates import _as_date
-from trailtraining.util.errors import ArtifactError, DataValidationError
+from trailtraining.util.errors import ArtifactError, DataValidationError, MissingArtifactError
 from trailtraining.util.state import load_json, save_json
 
 log = logging.getLogger(__name__)
@@ -335,8 +338,12 @@ def _window_days(combined: list[dict[str, Any]], last_d: date, days: int) -> lis
 
 
 def _compute_daily_load_series(combined: list[dict[str, Any]]) -> list[float]:
-    """Return per-day training load hours in the same order as combined."""
-    return [float(day_training_load_hours(day)) for day in combined]
+    """Return training load hours for every calendar day, oldest first.
+
+    Days missing from combined_summary.json count as zero load, so a 7-entry
+    rolling window always covers exactly 7 calendar days.
+    """
+    return [load for _day, load in build_daily_training_load_series(combined)]
 
 
 def _rolling_sum(values: list[float], window: int) -> list[Optional[float]]:
@@ -766,7 +773,13 @@ def run_forecasts(
     )
     summary_p = base / "combined_summary.json"
     if not summary_p.exists():
-        raise FileNotFoundError(f"Missing required artifact: {summary_p}")
+        raise MissingArtifactError(
+            message=f"No combined data found at {summary_p}",
+            hint=(
+                "Run `trailtraining run-all-intervals` (or `run-all`) first, "
+                "or pass --input <folder containing combined_summary.json>."
+            ),
+        )
 
     combined = load_json(summary_p, default=[])
     if not isinstance(combined, list):
@@ -790,6 +803,11 @@ def run_forecasts(
     resolved_cfg = cfg or ForecastConfig.from_env()
     fr = compute_readiness_and_risk(combined, rollups=rollups, cfg=resolved_cfg)
 
+    from trailtraining.llm.plan_dates import resolve_plan_calendar
+
+    if stale_note := resolve_plan_calendar(combined).stale_data_message():
+        log.warning("%s", stale_note)
+
     outp = (
         Path(output_path).expanduser().resolve()
         if output_path
@@ -797,7 +815,7 @@ def run_forecasts(
     )
 
     payload = ForecastArtifact(
-        generated_at=datetime.utcnow().isoformat() + "Z",
+        generated_at=datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z",
         result=ForecastResultArtifact(
             date=fr.date,
             readiness=ForecastReadiness(

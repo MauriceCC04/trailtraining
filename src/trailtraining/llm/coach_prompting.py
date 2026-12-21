@@ -9,6 +9,11 @@ from trailtraining.llm.constraints import (
     derive_effective_constraints,
 )
 from trailtraining.llm.guardrails import build_eval_constraints_block
+from trailtraining.llm.plan_dates import (
+    PlanCalendar,
+    calendar_prompt_lines,
+    resolve_plan_calendar,
+)
 from trailtraining.llm.presets import get_task_prompt
 from trailtraining.llm.schemas import (
     machine_plan_output_contract_text,
@@ -256,6 +261,7 @@ def build_prompt_text(
     detail_days: int,
     plan_days: int = 7,
     effective_constraints: Optional[EffectiveConstraintContext] = None,
+    calendar: Optional[PlanCalendar] = None,
 ) -> str:
     sections = _build_common_sections(
         prompt_name=prompt_name,
@@ -268,14 +274,16 @@ def build_prompt_text(
         lifestyle_notes=lifestyle_notes,
         effective_constraints=effective_constraints,
     )
-    sections[
-        sections.index("## Evaluation context") + 3 : sections.index("## Evaluation context") + 3
-    ] = [
+    cal = calendar or resolve_plan_calendar(combined)
+    is_plan = prompt_name == "training-plan"
+    insert_at = sections.index("## Evaluation context") + 3
+    sections[insert_at:insert_at] = [
         f"Plan duration: {plan_days} days",
         "",
         "The output plan MUST target the primary goal above and copy it exactly into meta.primary_goal.",
         f"The output plan MUST contain exactly {plan_days} days in plan.days.",
         "",
+        *calendar_prompt_lines(cal, plan_days=plan_days if is_plan else None),
     ]
 
     budget = max_chars if max_chars > 0 else 200_000
@@ -328,6 +336,7 @@ def build_machine_plan_prompt_text(
     detail_days: int,
     plan_days: int = 7,
     effective_constraints: Optional[EffectiveConstraintContext] = None,
+    calendar: Optional[PlanCalendar] = None,
 ) -> str:
     prompt = build_prompt_text(
         prompt_name="training-plan",
@@ -342,6 +351,7 @@ def build_machine_plan_prompt_text(
         detail_days=detail_days,
         plan_days=plan_days,
         effective_constraints=effective_constraints,
+        calendar=calendar,
     )
     return (
         prompt

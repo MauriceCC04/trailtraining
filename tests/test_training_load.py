@@ -111,3 +111,43 @@ class TestAtlCtlTsb:
         assert latest["unit"] == "load_h"
         assert latest["tau_atl_days"] == 7.0
         assert latest["tau_ctl_days"] == 42.0
+
+
+class TestCalendarDaySeries:
+    def test_missing_days_are_filled_with_zero_load(self) -> None:
+        from trailtraining.metrics.training_load import build_daily_training_load_series
+
+        combined = [_day("2026-03-01"), _day("2026-03-04")]
+        series = build_daily_training_load_series(combined)
+
+        assert [d for d, _ in series] == [
+            "2026-03-01",
+            "2026-03-02",
+            "2026-03-03",
+            "2026-03-04",
+        ]
+        assert [load for _, load in series] == [1.0, 0.0, 0.0, 1.0]
+
+    def test_unsorted_duplicate_and_bad_dates(self) -> None:
+        from trailtraining.metrics.training_load import build_daily_training_load_series
+
+        combined = [
+            _day("2026-03-02"),
+            {"date": "not-a-date", "activities": []},
+            _day("2026-03-01"),
+            _day("2026-03-02", moving_time=1800),
+        ]
+        series = build_daily_training_load_series(combined)
+        assert series == [("2026-03-01", 1.0), ("2026-03-02", 1.5)]
+
+    def test_atl_decays_over_days_without_data(self) -> None:
+        # Two weeks of daily training, then a single entry 14 days later.
+        combined = [_day((date(2026, 1, 1) + timedelta(days=i)).isoformat()) for i in range(14)]
+        combined.append(_rest_day("2026-01-29"))
+
+        series = build_atl_ctl_tsb_series(combined)
+
+        assert len(series) == 29  # every calendar day from Jan 1 to Jan 29
+        # 15 days off: ATL (7-day constant) should have decayed far below CTL's decay.
+        assert series[-1].atl_load_h < 0.25
+        assert series[-1].tsb_load_h > 0

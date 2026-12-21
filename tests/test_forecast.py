@@ -99,3 +99,23 @@ class TestForecastAtlCtlTsb:
         assert inputs["ctl_load_hours"] is not None
         assert inputs["tsb_load_hours"] is not None
         assert any("ATL/CTL/TSB computed" in note for note in inputs["notes"])
+
+
+def test_seven_day_load_counts_calendar_days_not_entries() -> None:
+    """With a session every 3rd day and no other data, the 7-day load is 2-3 sessions."""
+    start = date(2026, 10, 1)
+    combined = [
+        {
+            "date": (start + timedelta(days=i)).isoformat(),
+            "sleep": None,
+            "activities": [{"id": i, "sport_type": "Run", "moving_time": 3600}],
+        }
+        for i in range(0, 60, 3)
+    ]
+
+    result = compute_readiness_and_risk(combined)
+
+    # Last date is day 57 -> window days 51..57 -> sessions on 51, 54, 57.
+    assert result.inputs["training_load_7d_hours"] == pytest.approx(3.0)
+    # Baseline of rolling 7-day sums is also calendar based (2-3 sessions per week).
+    assert 2.0 <= result.inputs["training_load_rolling7_mean_hours"] <= 3.0

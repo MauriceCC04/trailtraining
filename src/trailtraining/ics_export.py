@@ -10,7 +10,7 @@ from pathlib import Path
 
 from trailtraining.contracts import TrainingPlanArtifact
 from trailtraining.util.errors import ConfigError
-from trailtraining.util.state import atomic_write_text
+from trailtraining.util.state import PLAN_HINT, atomic_write_text, load_model_artifact
 
 
 def _ics_escape(text: str) -> str:
@@ -234,11 +234,11 @@ def export_plan_to_ics(
     timezone_id: str | None = None,
 ) -> tuple[Path, Path]:
     """Load the most recent plan, write an ICS file, return (plan_path, ics_path)."""
-    import json
 
     plan_path = find_latest_plan(prompting_dir)
-    raw = json.loads(plan_path.read_text(encoding="utf-8"))
-    artifact = TrainingPlanArtifact.model_validate(raw)
+    artifact = load_model_artifact(
+        plan_path, TrainingPlanArtifact, what="training plan", hint=PLAN_HINT
+    )
 
     ics_text = plan_to_ics(
         artifact,

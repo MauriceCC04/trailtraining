@@ -118,7 +118,8 @@ When multiple signals are available, prioritize them in this order:
 
 CHRONOLOGY RULES
 - Confirm combined_summary.json is chronological by `date`.
-- "Today" = last day in the array.
+- "Today" = the date in the "Calendar (authoritative)" section. The last day in the array is the
+  latest day with data; if it is earlier than today, the data is stale (say so in Data notes).
 - "Yesterday" = second-to-last day if available.
 - For readiness, prioritize the last 3-7 days.
 - For baseline context, use the 28-day window when available.

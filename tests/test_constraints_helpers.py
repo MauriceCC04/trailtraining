@@ -140,7 +140,7 @@ def _make_days(session_types: list[str], rest_flags: list[bool]) -> list[dict[st
             "is_hard_day": st in ("tempo", "intervals", "hills"),
             "duration_minutes": 0 if rf else 60,
         }
-        for i, (st, rf) in enumerate(zip(session_types, rest_flags))
+        for i, (st, rf) in enumerate(zip(session_types, rest_flags, strict=True))
     ]
 
 
