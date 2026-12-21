@@ -113,10 +113,10 @@ def print_forecast_summary(payload: dict[str, Any]) -> None:
     load7 = inputs.get("training_load_7d_hours")
     base = inputs.get("training_load_rolling7_mean_hours")
     base_std = inputs.get("training_load_rolling7_std_hours")
-    line = f"7-day load: {_fmt_num(load7)} h"
+    line = f"7-day load: {_fmt_num(load7)} effort-h"
     if isinstance(base, (int, float)):
         line += f" (typical week {_fmt_num(base)}"
-        line += f" ± {_fmt_num(base_std)} h)" if isinstance(base_std, (int, float)) else " h)"
+        line += f" ± {_fmt_num(base_std)})" if isinstance(base_std, (int, float)) else ")"
     if isinstance(inputs.get("atl_load_hours"), (int, float)):
         line += (
             f"   fatigue (ATL) {_fmt_num(inputs.get('atl_load_hours'), 2)}"

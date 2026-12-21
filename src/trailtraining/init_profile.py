@@ -61,6 +61,12 @@ OPENROUTER_API_KEY=""
 # TRAILTRAINING_LLM_MODEL="{DEFAULT_GENERATION_MODEL}"
 # TRAILTRAINING_SOFT_EVAL_MODEL="{DEFAULT_SOFT_EVAL_MODEL}"
 
+# --- Heart rate (optional) ----------------------------------------------------
+# Used to score how hard each activity was. Leave unset to estimate them from
+# your activities (max) and wellness data (resting).
+# TRAILTRAINING_MAX_HR="188"
+# TRAILTRAINING_RESTING_HR="48"
+
 # --- Coaching preferences -----------------------------------------------------
 TRAILTRAINING_PRIMARY_GOAL=""
 TRAILTRAINING_LIFESTYLE_NOTES=""
@@ -83,6 +89,7 @@ def render_profile(values: dict[str, str]) -> str:
             ],
         ),
         ("AI coaching", ["OPENROUTER_API_KEY"]),
+        ("Heart rate", ["TRAILTRAINING_MAX_HR", "TRAILTRAINING_RESTING_HR"]),
         (
             "Coaching preferences",
             [
@@ -136,6 +143,15 @@ def _digits(value: str) -> Optional[str]:
     return None if value.isdigit() else "Expected a number (the Client ID on Strava's API page)."
 
 
+def _bpm_range(lo: int, hi: int) -> Callable[[str], Optional[str]]:
+    def check(value: str) -> Optional[str]:
+        if value.isdigit() and lo <= int(value) <= hi:
+            return None
+        return f"Expected a number between {lo} and {hi}, or press Enter to skip."
+
+    return check
+
+
 def _choice(options: tuple[str, ...]) -> Callable[[str], Optional[str]]:
     def check(value: str) -> Optional[str]:
         return None if value in options else f"Choose one of: {', '.join(options)}."
@@ -167,6 +183,14 @@ def collect_values(input_fn: InputFn, secret_fn: InputFn) -> dict[str, str]:
         values["GARMIN_PASSWORD"] = _ask(
             secret_fn, "  Garmin Connect password (hidden)", required=True
         )
+
+    print("\nHeart rate (optional; press Enter to estimate it from your data)")
+    values["TRAILTRAINING_MAX_HR"] = _ask(
+        input_fn, "  Max heart rate (bpm)", validate=_bpm_range(120, 230)
+    )
+    values["TRAILTRAINING_RESTING_HR"] = _ask(
+        input_fn, "  Resting heart rate (bpm)", validate=_bpm_range(30, 100)
+    )
 
     print("\nAI coaching (optional; press Enter to skip)")
     values["OPENROUTER_API_KEY"] = _ask(secret_fn, "  OpenRouter API key (hidden)")

@@ -14,6 +14,15 @@ def _clamp(x: float, lo: float, hi: float) -> float:
 
 
 def activity_load_factor(activity: dict[str, Any]) -> float:
+    """Legacy effort factor, used only for activities not scored by ``combine``.
+
+    ``trailtraining.metrics.effort`` (applied when data is combined) stores a
+    better, athlete-relative ``load_factor`` on each activity.
+    """
+    stored = activity.get("load_factor")
+    if isinstance(stored, (int, float)) and not isinstance(stored, bool) and stored >= 0:
+        return float(stored)
+
     avg = activity.get("average_heartrate")
     mx = activity.get("max_heartrate")
 
@@ -26,6 +35,15 @@ def activity_load_factor(activity: dict[str, Any]) -> float:
 
 
 def activity_training_load_hours(activity: dict[str, Any]) -> float:
+    """Effort-hours for one activity (1.0 = one hour of easy aerobic effort).
+
+    Uses the value stored by ``combine`` when present; otherwise falls back to
+    moving time x the legacy factor (older combined_summary.json files).
+    """
+    stored = activity.get("training_load_hours")
+    if isinstance(stored, (int, float)) and not isinstance(stored, bool) and stored >= 0:
+        return float(stored)
+
     mv = activity.get("moving_time")
     if not isinstance(mv, (int, float)) or float(mv) <= 0:
         return 0.0

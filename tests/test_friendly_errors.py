@@ -207,6 +207,6 @@ def test_forecast_summary_is_readable(capsys) -> None:
     )
     out = capsys.readouterr().out
     assert "Readiness: 62/100 (steady)   Overreach risk: 35/100 (low)   as of 2026-12-20" in out
-    assert "7-day load: 6.2 h (typical week 5.5 ± 0.8 h)" in out
+    assert "7-day load: 6.2 effort-h (typical week 5.5 ± 0.8)" in out
     assert "Readiness drivers: sleep below baseline" in out
     assert "{" not in out

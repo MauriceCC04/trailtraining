@@ -337,6 +337,31 @@ def _window_days(combined: list[dict[str, Any]], last_d: date, days: int) -> lis
 # ---------------------------------------------------------------------------
 
 
+def _effort_model_notes(combined: list[dict[str, Any]]) -> list[str]:
+    """Describe how training load was scored (new effort model vs legacy files)."""
+    bases = [
+        a.get("load_basis")
+        for day in combined
+        for a in (day.get("activities") or [])
+        if isinstance(a, dict)
+    ]
+    if any(b in ("heart_rate", "sport_default") for b in bases):
+        hr = sum(1 for b in bases if b == "heart_rate")
+        default = sum(1 for b in bases if b == "sport_default")
+        return [
+            "training_load_hours = effort-hours (1.0 = one hour of easy aerobic effort)",
+            (
+                "Effort is TRIMP-weighted heart-rate reserve (athlete max/resting HR); "
+                f"activities without HR use a per-sport default ({hr} by HR, {default} by sport)."
+            ),
+        ]
+    return [
+        "training_load_hours = sum(moving_time_hours * load_factor)",
+        "load_factor uses avgHR/maxHR when available; otherwise defaults to 1.0 "
+        "(legacy model: re-run `combine` or `run-all-intervals` for athlete-relative effort)",
+    ]
+
+
 def _compute_daily_load_series(combined: list[dict[str, Any]]) -> list[float]:
     """Return training load hours for every calendar day, oldest first.
 
@@ -657,8 +682,7 @@ def compute_readiness_and_risk(
 
     # ---- Build notes -------------------------------------------------------
     notes: list[str] = [
-        "training_load_hours = sum(moving_time_hours * load_factor)",
-        "load_factor uses avgHR/maxHR when available; otherwise defaults to 1.0",
+        *_effort_model_notes(combined),
         f"Recovery telemetry capability: {capability['label']}.",
         (
             f"Recent 7d usable recovery days: sleep={signal_counts_7d['sleep']}, "

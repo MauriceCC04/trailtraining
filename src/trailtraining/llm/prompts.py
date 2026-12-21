@@ -140,7 +140,9 @@ LOAD & READINESS LOGIC
 Use only available fields.
 
 Preferred training load signal:
-- `total_training_load_hours` if available
+- `total_training_load_hours` if available (effort-hours: 1.0 = one hour of easy aerobic
+  effort; hard sessions count up to ~3x per hour; each activity's `training_load_hours`,
+  `load_factor` and `load_basis` show how it was scored)
 - otherwise moving time, distance, and elevation as proxies
 
 Compare current versus baseline using:
