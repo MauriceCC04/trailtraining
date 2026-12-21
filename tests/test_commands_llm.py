@@ -317,3 +317,68 @@ def test_cmd_revise_plan_prints_saved_artifacts(monkeypatch, tmp_path, capsys):
     assert "revised plan" in out
     assert "coach_brief_training-plan.revised.json" in out
     assert "coach_brief_training-plan.revised.txt" in out
+
+
+def test_check_soft_eval_outcome_raises_when_soft_eval_missing(tmp_path):
+    from trailtraining.util.errors import ExternalServiceError
+
+    report = {"soft_assessment": None, "stats": {"soft_eval_error": "Missing key"}}
+
+    with pytest.raises(ExternalServiceError, match="did not run: Missing key"):
+        lc._check_soft_eval_outcome(report, tmp_path / "eval_report.json")
+
+
+def test_check_soft_eval_outcome_warns_on_partial_failures(tmp_path, capsys):
+    report = {
+        "soft_assessment": {"overall_score": 80},
+        "stats": {"soft_eval_failed_runs": 1, "inter_rater_runs": 1},
+    }
+
+    lc._check_soft_eval_outcome(report, tmp_path / "eval_report.json")
+
+    assert "1 soft-eval run(s) failed" in capsys.readouterr().out
+
+
+def test_eval_coach_soft_eval_without_key_exits_nonzero(monkeypatch, tmp_path, capsys):
+    import json
+
+    from tests._artifact_builders import make_training_plan_artifact
+
+    plan = tmp_path / "coach_brief_training-plan.json"
+    plan.write_text(json.dumps(make_training_plan_artifact()), encoding="utf-8")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("TRAILTRAINING_OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("TRAILTRAINING_BASE_DIR", str(tmp_path / "data"))
+
+    from trailtraining.commands.parser import build_parser
+
+    args = build_parser().parse_args(
+        ["eval-coach", "--input", str(plan), "--report", str(tmp_path / "r.json"), "--soft-eval"]
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        lc.cmd_eval_coach(args)
+
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "Soft evaluation was requested but did not run" in err
+    assert (tmp_path / "r.json").exists()
+
+
+def test_run_training_cycle_checks_api_key_before_fetching(monkeypatch, tmp_path, capsys):
+    import trailtraining.pipelines.run_all_intervals as rai
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("TRAILTRAINING_OPENROUTER_API_KEY", raising=False)
+    called = []
+    monkeypatch.setattr(rai, "main", lambda **kw: called.append(kw))
+
+    from trailtraining.commands.parser import build_parser
+
+    args = build_parser().parse_args(["run-training-cycle"])
+    with pytest.raises(SystemExit) as exc:
+        lc.cmd_run_training_cycle(args)
+
+    assert exc.value.code == 1
+    assert called == []
+    assert "Missing OpenRouter API key" in capsys.readouterr().err

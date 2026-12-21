@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 from openai import OpenAI
 
-from trailtraining.util.errors import LLMUnsupportedParameterError
+from trailtraining.util.errors import ConfigError, LLMUnsupportedParameterError
 from trailtraining.util.llm_helpers import _classify_and_raise
 
 log = logging.getLogger(__name__)
@@ -135,12 +135,12 @@ def make_openrouter_client() -> OpenAI:
         os.getenv("OPENROUTER_API_KEY") or os.getenv("TRAILTRAINING_OPENROUTER_API_KEY") or ""
     ).strip()
     if not api_key:
-        raise RuntimeError(
-            "Missing OpenRouter API key. Set OPENROUTER_API_KEY "
-            "(or TRAILTRAINING_OPENROUTER_API_KEY).\n"
-            "Example:\n"
-            "  export OPENROUTER_API_KEY='sk-or-v1-...'\n"
-            "Then rerun: trailtraining coach --prompt training-plan"
+        raise ConfigError(
+            message="Missing OpenRouter API key (needed for coach, soft eval and revise-plan).",
+            hint=(
+                "Add OPENROUTER_API_KEY=sk-or-v1-... to your profile file "
+                "(~/.trailtraining/profiles/<profile>.env) or export it in your shell."
+            ),
         )
 
     headers: dict[str, str] = {}

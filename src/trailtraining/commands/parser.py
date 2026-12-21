@@ -24,6 +24,32 @@ from trailtraining.commands.pipeline_commands import (
 )
 
 
+def _env_float(name: str, default: float) -> float:
+    raw = (os.getenv(name) or "").strip()
+    try:
+        return float(raw) if raw else default
+    except ValueError:
+        return default
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = (os.getenv(name) or "").strip()
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        return default
+
+
+def _hour_of_day(value: str) -> int:
+    try:
+        hour = int(value)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(f"expected an hour 0-23, got {value!r}") from err
+    if not 0 <= hour <= 23:
+        raise argparse.ArgumentTypeError(f"expected an hour 0-23, got {hour}")
+    return hour
+
+
 def _add_llm_model_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--model", default=None)
     parser.add_argument(
@@ -155,6 +181,12 @@ def build_parser() -> argparse.ArgumentParser:
     auth_p.add_argument(
         "--force", action="store_true", help="Force reauthorization even if a token exists."
     )
+    auth_p.add_argument(
+        "--no-browser",
+        action="store_true",
+        dest="no_browser",
+        help="Print the authorization URL instead of opening it in your browser.",
+    )
     auth_p.set_defaults(func=cmd_auth_strava)
 
     sub.add_parser("fetch-strava", help="Fetch activities from Strava").set_defaults(
@@ -229,12 +261,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     eval_p.add_argument("--rollups", default=None, help="Optional path to combined_rollups.json")
     eval_p.add_argument(
-        "--max-ramp-pct", type=float, default=float(os.getenv("TRAILTRAINING_MAX_RAMP_PCT", "10"))
+        "--max-ramp-pct", type=float, default=_env_float("TRAILTRAINING_MAX_RAMP_PCT", 10.0)
     )
     eval_p.add_argument(
         "--max-consecutive-hard",
         type=int,
-        default=int(os.getenv("TRAILTRAINING_MAX_CONSEC_HARD", "2")),
+        default=_env_int("TRAILTRAINING_MAX_CONSEC_HARD", 2),
     )
     eval_p.add_argument(
         "--report", default=None, help="Optional path to write full scoring report JSON"
@@ -318,12 +350,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     cycle_p.add_argument("--rollups", default=None, help="Optional path to combined_rollups.json")
     cycle_p.add_argument(
-        "--max-ramp-pct", type=float, default=float(os.getenv("TRAILTRAINING_MAX_RAMP_PCT", "10"))
+        "--max-ramp-pct", type=float, default=_env_float("TRAILTRAINING_MAX_RAMP_PCT", 10.0)
     )
     cycle_p.add_argument(
         "--max-consecutive-hard",
         type=int,
-        default=int(os.getenv("TRAILTRAINING_MAX_CONSEC_HARD", "2")),
+        default=_env_int("TRAILTRAINING_MAX_CONSEC_HARD", 2),
     )
     cycle_p.set_defaults(func=cmd_run_training_cycle, soft_eval_runs=2)
 
@@ -337,7 +369,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ics_p.add_argument(
         "--start-hour",
-        type=int,
+        type=_hour_of_day,
         default=7,
         dest="start_hour",
         help="Hour (0-23) for timed events to start (default: 7)",

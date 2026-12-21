@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timedelta, timezone
+import os
+import re
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
 from trailtraining.contracts import TrainingPlanArtifact
+from trailtraining.util.errors import ConfigError
 from trailtraining.util.state import atomic_write_text
 
 
@@ -58,12 +60,30 @@ def _session_type_to_category(session_type: str) -> str:
     return mapping.get(session_type, session_type.upper())
 
 
+def _uid_namespace(value: str | None) -> str:
+    raw = (value or os.getenv("TRAILTRAINING_PROFILE") or "default").strip() or "default"
+    return re.sub(r"[^A-Za-z0-9._-]", "-", raw)
+
+
+def _resolve_timezone(timezone_id: str) -> tzinfo:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        return ZoneInfo(timezone_id)
+    except (ZoneInfoNotFoundError, ValueError) as err:
+        raise ConfigError(
+            message=f"Unknown timezone: {timezone_id!r}",
+            hint="Use an IANA name such as 'Europe/Rome' or 'America/New_York'.",
+        ) from err
+
+
 def plan_to_ics(
     artifact: TrainingPlanArtifact,
     *,
     start_hour: int = 7,
     calendar_name: str = "Training Plan",
     timezone_id: str | None = None,
+    uid_namespace: str | None = None,
 ) -> str:
     """Return ICS text for a TrainingPlanArtifact.
 
@@ -71,14 +91,31 @@ def plan_to_ics(
     Rest days become all-day events.
 
     Timezone behavior:
-    - If ``timezone_id`` is provided (e.g. ``"Europe/Rome"``), a VTIMEZONE
-      reference is emitted and DTSTART/DTEND use TZID.
+    - If ``timezone_id`` is provided (e.g. ``"Europe/Rome"``), the local start
+      time in that zone is converted to UTC and written with a ``Z`` suffix.
+      This is unambiguous and avoids having to embed a VTIMEZONE block.
     - If ``timezone_id`` is None (default), events use floating local times
       (no TZID, no ``Z`` suffix).  RFC 5545 §3.3.5 says these are
       interpreted in the viewer's local timezone, which is the correct
       default for a training plan generated without knowing the user's tz.
+
+    UIDs are stable per profile and date (``trailtraining-<profile>-<date>``),
+    so re-importing a revised plan updates the existing events instead of
+    creating duplicates. ``SEQUENCE`` increases with each export so calendar
+    apps treat the newer file as the latest version.
     """
-    dtstamp = datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    if not 0 <= int(start_hour) <= 23:
+        raise ConfigError(
+            message=f"start_hour must be between 0 and 23 (got {start_hour}).",
+            hint="Example: --start-hour 6",
+        )
+    tz = _resolve_timezone(timezone_id) if timezone_id else None
+    namespace = _uid_namespace(uid_namespace)
+    now_utc = datetime.now(tz=timezone.utc)
+    # Minutes since epoch: a monotonically increasing integer per export.
+    sequence = int(now_utc.timestamp() // 60)
+
+    dtstamp = now_utc.strftime("%Y%m%dT%H%M%SZ")
 
     lines: list[str] = []
 
@@ -97,7 +134,7 @@ def plan_to_ics(
         day_date = day.date
         year, month, day_num = day_date.year, day_date.month, day_date.day
 
-        event_uid = f"trailtraining-{day_date.isoformat()}-{uuid.uuid4().hex[:8]}@trailtraining"
+        event_uid = f"trailtraining-{namespace}-{day_date.isoformat()}@trailtraining"
 
         # Build description block
         desc_parts = []
@@ -109,7 +146,7 @@ def plan_to_ics(
             desc_parts.append(f"Intensity: {day.target_intensity}")
         if day.terrain and day.terrain not in ("N/A", ""):
             desc_parts.append(f"Terrain: {day.terrain}")
-        description = _ics_escape("\\n\\n".join(desc_parts))
+        description = _ics_escape("\n\n".join(desc_parts))
 
         summary = _ics_escape(day.title)
         category = _session_type_to_category(day.session_type)
@@ -117,6 +154,7 @@ def plan_to_ics(
         lines.append("BEGIN:VEVENT\r\n")
         lines.append(_prop("UID", event_uid))
         lines.append(_prop("DTSTAMP", dtstamp))
+        lines.append(_prop("SEQUENCE", str(sequence)))
         lines.append(_prop("SUMMARY", summary))
         lines.append(_prop("DESCRIPTION", description))
         lines.append(_prop("CATEGORIES", category))
@@ -134,15 +172,16 @@ def plan_to_ics(
             end_dt = start_dt + timedelta(minutes=day.duration_minutes)
             fmt = "%Y%m%dT%H%M%S"
 
-            if timezone_id:
-                lines.append(_prop(f"DTSTART;TZID={timezone_id}", start_dt.strftime(fmt)))
-                lines.append(_prop(f"DTEND;TZID={timezone_id}", end_dt.strftime(fmt)))
+            if tz is not None:
+                start_utc = start_dt.replace(tzinfo=tz).astimezone(timezone.utc)
+                end_utc = start_utc + timedelta(minutes=day.duration_minutes)
+                lines.append(_prop("DTSTART", start_utc.strftime(fmt) + "Z"))
+                lines.append(_prop("DTEND", end_utc.strftime(fmt) + "Z"))
             else:
                 # Floating local time (no TZID, no Z suffix)
                 lines.append(_prop("DTSTART", start_dt.strftime(fmt)))
                 lines.append(_prop("DTEND", end_dt.strftime(fmt)))
-
-            lines.append(_prop("DURATION", f"PT{day.duration_minutes}M"))
+            # RFC 5545: DTEND and DURATION must not both appear, so only DTEND is written.
 
         lines.append("END:VEVENT\r\n")
 
@@ -150,24 +189,40 @@ def plan_to_ics(
     return "".join(lines)
 
 
-def find_latest_plan(prompting_dir: str) -> Path:
-    """Return the most recently modified training plan JSON in *prompting_dir*.
+_PLAN_CANDIDATES = (
+    # Order is the tie-break preference when files share an mtime.
+    "selected-plan.json",  # pairwise winner written by revise-plan
+    "revised-plan.json",
+    "coach_brief_training-plan.json",
+)
 
-    Checks ``revised-plan.json`` and ``coach_brief_training-plan.json``; picks
-    whichever has the newer mtime.  Raises ``FileNotFoundError`` if neither
-    exists.
+# revise-plan writes revised-plan.json and selected-plan.json moments apart;
+# treat files this close together as coming from the same run.
+_SAME_RUN_SECONDS = 5.0
+
+
+def find_latest_plan(prompting_dir: str) -> Path:
+    """Return the training plan JSON to export from *prompting_dir*.
+
+    Picks the most recently written plan. ``selected-plan.json`` (the plan the
+    pairwise judge preferred, which may be the original) wins over
+    ``revised-plan.json`` from the same revise run. A newer
+    ``coach_brief_training-plan.json`` (a fresh plan) wins over both.
     """
-    candidates = [
-        Path(prompting_dir) / "revised-plan.json",
-        Path(prompting_dir) / "coach_brief_training-plan.json",
-    ]
-    found = [p for p in candidates if p.exists()]
+    found = [Path(prompting_dir) / name for name in _PLAN_CANDIDATES]
+    found = [p for p in found if p.exists()]
     if not found:
-        raise FileNotFoundError(
-            f"No training plan found in {prompting_dir}. "
-            "Run `trailtraining coach` or `trailtraining revise-plan` first."
+        from trailtraining.util.errors import MissingArtifactError
+
+        raise MissingArtifactError(
+            message=f"No training plan found in {prompting_dir}.",
+            hint="Run `trailtraining coach --prompt training-plan` (and optionally "
+            "`revise-plan`) first, or pass --input <prompting dir>.",
         )
-    return max(found, key=lambda p: p.stat().st_mtime)
+
+    newest = max(p.stat().st_mtime for p in found)
+    recent = [p for p in found if newest - p.stat().st_mtime <= _SAME_RUN_SECONDS]
+    return min(recent, key=lambda p: _PLAN_CANDIDATES.index(p.name))
 
 
 def export_plan_to_ics(
