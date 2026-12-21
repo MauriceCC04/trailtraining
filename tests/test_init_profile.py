@@ -44,6 +44,9 @@ def test_interactive_init_writes_private_profile(home: Path, capsys) -> None:
         "250",  # invalid max HR -> re-asked
         "188",  # max HR
         "",  # resting HR -> skipped
+        "heavy",  # invalid weight -> re-asked
+        "68.5",  # weight
+        "vegetarian",  # diet notes
         "50k trail on 2027-05-15",  # goal
         "",  # lifestyle notes
         "10",  # invalid plan days -> re-asked
@@ -61,6 +64,8 @@ def test_interactive_init_writes_private_profile(home: Path, capsys) -> None:
     assert 'TRAILTRAINING_PLAN_DAYS="28"' in text
     assert 'TRAILTRAINING_MAX_HR="188"' in text
     assert "TRAILTRAINING_RESTING_HR" not in text
+    assert 'TRAILTRAINING_WEIGHT_KG="68.5"' in text
+    assert 'TRAILTRAINING_DIET_NOTES="vegetarian"' in text
     assert "OPENROUTER_API_KEY" not in text  # skipped
     out = capsys.readouterr().out
     assert "trailtraining --profile me run-all-intervals" in out

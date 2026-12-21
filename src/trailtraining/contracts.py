@@ -388,6 +388,10 @@ class ForecastInputs(StrictModel):
     resting_hr_days_7d: int = 0
     hrv_days_7d: int = 0
 
+    # Mean self-rated strain over the last 3 days: 0 = best, 1/3 = average, 1 = worst.
+    subjective_strain_3d: Optional[float] = None
+    subjective_days_3d: int = 0
+
     notes: list[str] = Field(default_factory=list)
 
     @field_validator("as_of_date", mode="before")

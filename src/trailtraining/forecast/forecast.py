@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from trailtraining import config
+from trailtraining.analysis.wellness import subjective_strain
 from trailtraining.contracts import (
     ForecastArtifact,
     ForecastDrivers,
@@ -114,6 +115,16 @@ class ForecastConfig:
     hrv_risk_weight: float = 10.0
     """Risk increase per unit of reduced HRV z-score. Only applied when z < 0."""
 
+    # --- subjective wellness (Intervals.icu fatigue/soreness/stress/mood/...) --
+    subjective_readiness_weight: float = 8.0
+    """
+    Readiness change per step of the 1-4 subjective scale away from "average"
+    (mean of the last 3 days). All ratings "best" -> +8; all "high" -> -8.
+    """
+
+    subjective_risk_weight: float = 8.0
+    """Risk increase per step above "average" on the subjective scale."""
+
     # --- readiness status thresholds ------------------------------------------
     primed_threshold: float = 75.0
     """Score at or above this → 'primed'."""
@@ -186,6 +197,10 @@ class ForecastConfig:
             rhr_risk_weight=_f("rhr_risk_weight", defaults.rhr_risk_weight),
             sleep_risk_weight=_f("sleep_risk_weight", defaults.sleep_risk_weight),
             hrv_risk_weight=_f("hrv_risk_weight", defaults.hrv_risk_weight),
+            subjective_readiness_weight=_f(
+                "subjective_readiness_weight", defaults.subjective_readiness_weight
+            ),
+            subjective_risk_weight=_f("subjective_risk_weight", defaults.subjective_risk_weight),
             primed_threshold=_f("primed_threshold", defaults.primed_threshold),
             steady_threshold=_f("steady_threshold", defaults.steady_threshold),
             high_risk_threshold=_f("high_risk_threshold", defaults.high_risk_threshold),
@@ -345,8 +360,8 @@ def _effort_model_notes(combined: list[dict[str, Any]]) -> list[str]:
         for a in (day.get("activities") or [])
         if isinstance(a, dict)
     ]
-    if any(b in ("heart_rate", "sport_default") for b in bases):
-        hr = sum(1 for b in bases if b == "heart_rate")
+    if any(b in ("heart_rate", "heart_rate_stream", "sport_default") for b in bases):
+        hr = sum(1 for b in bases if b in ("heart_rate", "heart_rate_stream"))
         default = sum(1 for b in bases if b == "sport_default")
         return [
             "training_load_hours = effort-hours (1.0 = one hour of easy aerobic effort)",
@@ -628,6 +643,19 @@ def compute_readiness_and_risk(
             elif delta_hrv > 0:
                 drivers_readiness.append(f"HRV is {delta_hrv:.1f}ms above 28d baseline")
 
+    # Subjective ratings (how the athlete says they feel), last 3 days.
+    w3 = _window_days(combined, last_d, 3)
+    subj_values = [v for d in w3 if (v := subjective_strain(d)) is not None]
+    subj3 = sum(subj_values) / len(subj_values) if len(subj_values) >= 2 else None
+    # 0 = all ratings best, 1/3 = "average", 1 = all worst. One scale step = 1/3.
+    subj_steps = (subj3 - 1.0 / 3.0) * 3.0 if subj3 is not None else None
+    if subj_steps is not None:
+        readiness -= cfg.subjective_readiness_weight * subj_steps
+        if subj_steps >= 0.5:
+            drivers_readiness.append("You rated fatigue/soreness/stress/mood as poor lately")
+        elif subj_steps <= -0.5:
+            drivers_readiness.append("You rated how you feel as good lately")
+
     readiness = _clamp(readiness, 0.0, 100.0)
 
     if readiness >= cfg.primed_threshold:
@@ -670,6 +698,11 @@ def compute_readiness_and_risk(
             drivers_risk.append(
                 f"HRV is {abs(delta_hrv):.1f}ms below 28d baseline (fatigue signal)"
             )
+
+    if subj_steps is not None and subj_steps > 0:
+        risk += cfg.subjective_risk_weight * subj_steps
+        if subj_steps >= 0.5:
+            drivers_risk.append("Self-rated fatigue/soreness/stress are high (last 3 days)")
 
     risk = _clamp(risk, 0.0, 100.0)
 
@@ -756,6 +789,8 @@ def compute_readiness_and_risk(
         "sleep_days_7d": signal_counts_7d["sleep"],
         "resting_hr_days_7d": signal_counts_7d["resting_hr"],
         "hrv_days_7d": signal_counts_7d["hrv"],
+        "subjective_strain_3d": _r(subj3, 3),
+        "subjective_days_3d": len(subj_values),
         "notes": notes,
     }
 

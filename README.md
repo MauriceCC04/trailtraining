@@ -152,16 +152,101 @@ This means the project supports both:
 
 ## Setup
 
-**Requirements:** Python 3.10+, a Strava API application, one wellness source (GarminDB or Intervals.icu), an OpenRouter API key.
+**Requirements:** Python 3.10+, a Strava API application, one wellness source (GarminDB or Intervals.icu). An OpenRouter API key is only needed for the AI coaching commands.
+
+**Install once with [pipx](https://pipx.pypa.io)** so `trailtraining` works from any folder, without activating a virtual environment:
+
+```bash
+brew install pipx && pipx ensurepath                       # or: python3 -m pip install --user pipx
+pipx install git+https://github.com/MauriceCC04/trailtraining.git
+pipx upgrade trailtraining                                  # later, to update
+```
+
+For development, install from a clone instead:
 
 ```bash
 git clone https://github.com/MauriceCC04/trailtraining.git
 cd trailtraining
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e .            # add [garmin] to also install GarminDb
-trailtraining --profile alice init     # asks for your keys and writes the profile file
-trailtraining --profile alice doctor   # checks everything and tells you the next command
+pipx install --editable .   # or: python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"
 ```
+
+Then set up a profile:
+
+```bash
+trailtraining --profile alice init          # asks for your keys and writes the profile file
+trailtraining --profile alice doctor        # checks everything and tells you the next command
+trailtraining --profile alice auth-strava   # one-time Strava sign-in
+eval "$(trailtraining completion zsh)"      # optional: tab completion (bash and fish too)
+```
+
+Add `export TRAILTRAINING_PROFILE=alice` to your shell profile to drop `--profile alice` from every command.
+
+## Everyday use
+
+```bash
+trailtraining today      # update data, readiness, today's session + advice, fueling
+trailtraining status     # trends, intensity mix, plan vs actual, race checks, flags
+trailtraining report     # HTML report with charts, opens in your browser
+trailtraining fuel       # fueling targets for the upcoming plan days
+trailtraining schedule install --time 06:30   # run `today` every morning (notification + today.txt)
+```
+
+`today` prints something like:
+
+```text
+Monday 21 December 2026 · data through 2026-12-20
+
+Readiness 64/100 (steady) · overreach risk 44/100 (moderate)
+Today: tempo 50 min - Tempo intervals
+  3 x 10 min at threshold, 3 min easy between
+  -> Go as planned.
+Fuel: Higher-carb day: 6-10 g/kg carbs (~420-700 g); during: 30-60 g carbs/h
+Tomorrow: easy 45 min
+Yesterday: long 110 min planned -> done (112 min)
+```
+
+It never starts an interactive sign-in, and if a download fails it says so and uses the data already saved. `--no-fetch` skips the download.
+
+### Training status
+
+`status` is computed in code (no AI) from the last 12 weeks:
+
+* **Fitness, fatigue and form** (CTL / ATL / TSB in effort-hours) and whether form is fresh, neutral, productive fatigue or very tired
+* **Load**: last 7 days vs your 4-week average (acute:chronic ratio), weekly ramp, training monotony and strain
+* **Intensity mix**: share of easy / moderate / hard time (time in each heart-rate zone when available), with a flag when less than ~70% is easy
+* **Consistency**: weeks with 3+ sessions and your current streak
+* **Wellness**: sleep, resting HR, weight trend, and how you rated fatigue, soreness, stress, mood, motivation and injury in Intervals.icu (1 = best, 4 = worst)
+* **Plan vs actual**: sessions done / partial / missed, key sessions, training on rest days
+* **Race readiness** when your goal has a date: weeks to go, phase, longest run and biggest climbing week vs common targets for the race distance and elevation, taper check
+* **Flags** for load spikes, steep ramps, monotony, a hard intensity mix, logged injuries, poor self-ratings, stale data, and a possible under-fueling pattern (weight falling while training continues and recovery worsens)
+
+Every activity is labelled (recovery, easy, steady, long, tempo, intervals, race, strength, cross-training, with a `vert` tag for big climbing days). `status --explain` asks the AI coach to interpret the report, and the AI planner receives the same report so it can respond to missed sessions and flags.
+
+### Nutrition
+
+Fueling targets come from the **upcoming plan**, not last week, using sports-nutrition consensus ranges (ACSM / IOC):
+
+* Daily carbohydrate band per planned day: lighter (3-5 g/kg), moderate (5-7), higher (6-10) or very high (8-12), nudged up the day before a long session
+* Protein 1.2-2.0 g/kg spread over meals
+* Session fueling: before, during (30-60 g carbs/h for 1-2.5 h, 60-90 g/h beyond, fluids and sodium on long days) and after
+* Grams when your weight is known (Intervals.icu weight or `TRAILTRAINING_WEIGHT_KG`)
+* Race-day fueling with a rough finish-time estimate from recent runs (or `TRAILTRAINING_RACE_HOURS`)
+
+`coach --prompt meal-plan` turns the targets into meals with a weekly grocery list and batch-prep ideas, respecting `TRAILTRAINING_DIET_NOTES` (e.g. `"vegetarian, no nuts, 20 min cooking on weekdays"`). `coach --prompt race-fueling` writes a race-day plan with a rehearsal schedule. Calendar events include each day's fueling notes (`plan-to-ics --no-fuel` to leave them out).
+
+Safety rules are built in: no calorie targets, deficits or weight-loss goals, no supplement stacks, and a suggestion to see a sports dietitian or doctor when the data suggests under-fueling. This is general guidance, not medical advice.
+
+### Settings, costs and data
+
+```bash
+trailtraining config show                              # every setting, where it comes from, secrets masked
+trailtraining config set TRAILTRAINING_MAX_HR 188      # edit the profile file safely
+trailtraining usage                                    # AI calls, tokens and cost over the last 30 days
+```
+
+Each AI command ends with a line like `AI usage: 7 call(s) · 52,310 tokens in / 9,840 out · $0.083` (cost appears when OpenRouter reports it). `run-training-cycle` now does one soft-evaluation run per evaluation by default (`--soft-eval-runs 2` for inter-rater checks) and works with Garmin too (`--wellness-provider garmin`).
+
+For more accurate effort on interval sessions, `run-all` / `fetch-strava` also download per-second heart-rate data for each activity, gradually to stay within Strava's rate limits (about 40 activities per run; `TRAILTRAINING_STRAVA_STREAMS=0` turns it off). Only a compact histogram of time per heart-rate band is stored.
 
 Profiles load from `~/.trailtraining/profiles/<profile>.env` (`init` creates it; `init --template` writes a commented template to fill in by hand). Values may be quoted, and `# comments` after a value are ignored:
 
@@ -236,7 +321,7 @@ trailtraining --profile alice plan-to-ics     # export to calendar
 trailtraining --profile alice run-training-cycle
 ```
 
-Other prompts: `recovery-status`, `meal-plan`, `session-review`.
+Other prompts: `recovery-status` (now interprets the training status), `meal-plan`, `session-review`, `race-fueling`.
 
 ### Plan dates
 
@@ -382,8 +467,14 @@ Each event has a stable ID per profile and date, so re-importing a revised plan 
 ├── selected-plan.json / .txt
 ├── revised-plan-reeval.json           ← delta score (--auto-reeval only)
 ├── training-plan.ics                  ← calendar export
-└── coach_brief_<recovery-status|meal-plan|session-review>.md
+├── status_report.json                 ← `status`
+├── nutrition_targets.json             ← `fuel`
+├── today.txt / today.json             ← `today`
+├── report.html                        ← `report`
+└── coach_brief_<recovery-status|meal-plan|session-review|race-fueling>.md
 ```
+
+AI usage is logged to `~/trailtraining-data/<profile>/llm_usage.jsonl`.
 
 ---
 
@@ -431,7 +522,7 @@ Python 3.10–3.14 · Pydantic v2 · OpenAI SDK (OpenRouter) · pytest · ruff �
 ## Limitations
 
 * Requires user-managed credentials and local setup to run
-* Base daily load is intentionally simple: `moving_time × intensity proxy`
+* Effort scoring uses heart rate only (no power or pace models yet); activities without heart rate use per-sport defaults
 * ATL / CTL / TSB are only as good as that underlying daily load signal
 * Readiness/risk scoring still relies mainly on rolling-baseline heuristics rather than full Banister-style performance modeling
 * Generation with structured JSON output requires OpenAI models via OpenRouter; non-OpenAI models lack reliable structured output support through the Responses API

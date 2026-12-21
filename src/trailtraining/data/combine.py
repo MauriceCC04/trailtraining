@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from trailtraining import config
+from trailtraining.analysis.labels import annotate_labels
 from trailtraining.data.personal_profile import build_formatted_personal_profile
 from trailtraining.metrics.effort import annotate_combined
 from trailtraining.metrics.training_load import (
@@ -218,12 +219,19 @@ def main() -> None:
 
     # Score each activity's effort once, here, so every report uses the same numbers.
     effort_model = annotate_combined(combined)
+    effort_model["session_labels"] = annotate_labels(combined)
     hr_profile = effort_model["heart_rate_profile"]
     scored = effort_model["activities_scored"]
-    if scored["heart_rate"] or scored["sport_default"]:
+    by_hr = scored["heart_rate"] + scored["heart_rate_stream"]
+    if by_hr or scored["sport_default"]:
         if hr_profile.get("usable"):
+            detail = (
+                f" ({scored['heart_rate_stream']} with second-by-second detail)"
+                if scored["heart_rate_stream"]
+                else ""
+            )
             print(
-                f"Effort scoring: {scored['heart_rate']} activities by heart rate "
+                f"Effort scoring: {by_hr} activities by heart rate{detail} "
                 f"(max {round(hr_profile['max_hr'])}, resting {round(hr_profile['resting_hr'])}), "
                 f"{scored['sport_default']} by sport default"
             )

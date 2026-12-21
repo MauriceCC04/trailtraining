@@ -120,12 +120,52 @@ def normalize_to_filtered_sleep(entry: dict[str, Any]) -> dict[str, Any]:
     resting_hr = _to_int(_pick(entry, "restingHR", "restingHr", "restingHeartRate"))
     avg_hrv = _to_int(_pick(entry, "avgOvernightHrv", "hrv", "hrvRmssd", "rmssd"))
 
-    return {
+    out: dict[str, Any] = {
         "calendarDate": day,
         "sleepTimeSeconds": sleep_secs,
         "restingHeartRate": resting_hr,
         "avgOvernightHrv": avg_hrv,
     }
+    out.update(_extra_wellness(entry))
+    return out
+
+
+# Subjective ratings in Intervals.icu use a 1-4 scale where 1 is best
+# (soreness/fatigue/stress/injury: low -> extreme; mood: great -> grumpy;
+# motivation: extreme -> low). Stored as-is; only included when present.
+SUBJECTIVE_FIELDS = ("soreness", "fatigue", "stress", "mood", "motivation", "injury")
+
+
+def _to_float(v: Any) -> Optional[float]:
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f else None  # drop NaN
+
+
+def _extra_wellness(entry: dict[str, Any]) -> dict[str, Any]:
+    extra: dict[str, Any] = {}
+    weight = _to_float(entry.get("weight"))
+    if weight is not None and 25.0 <= weight <= 250.0:
+        extra["weightKg"] = round(weight, 2)
+    sleep_score = _to_float(entry.get("sleepScore"))
+    if sleep_score is not None and 0.0 <= sleep_score <= 100.0:
+        extra["sleepScore"] = round(sleep_score, 1)
+    sleep_quality = _to_float(entry.get("sleepQuality"))
+    if sleep_quality is not None:
+        extra["sleepQuality"] = int(sleep_quality)
+    for field in SUBJECTIVE_FIELDS:
+        value = _to_float(entry.get(field))
+        if value is not None and 1.0 <= value <= 4.0:
+            extra[field] = int(value)
+    for src, dst in (("kcalConsumed", "kcalConsumed"), ("steps", "steps")):
+        value = _to_float(entry.get(src))
+        if value is not None and value >= 0:
+            extra[dst] = int(value)
+    return extra
 
 
 def ensure_personal_stub(runtime: Optional[config.RuntimeConfig] = None) -> None:

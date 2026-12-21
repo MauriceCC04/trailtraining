@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 
+from trailtraining.commands.insight_commands import cmd_fuel, cmd_status, cmd_today
 from trailtraining.commands.llm_commands import (
     cmd_coach,
     cmd_eval_coach,
@@ -22,6 +23,13 @@ from trailtraining.commands.pipeline_commands import (
     cmd_plan_to_ics,
     cmd_run_all,
     cmd_run_all_intervals,
+)
+from trailtraining.commands.tools_commands import (
+    cmd_completion,
+    cmd_config,
+    cmd_report,
+    cmd_schedule,
+    cmd_usage,
 )
 
 
@@ -192,10 +200,11 @@ def build_parser() -> argparse.ArgumentParser:
             "forecasts and auditable training plans."
         ),
         epilog=(
-            "New here? Run `trailtraining --profile <name> init`, then `doctor`. "
-            "Typical flow: run-all-intervals -> forecast -> coach -> eval-coach -> "
-            "revise-plan -> plan-to-ics."
+            "New here? Run `trailtraining --profile <name> init`, then `doctor`.\n"
+            "Every day: `trailtraining today` (fetch + readiness + today's session + fuel).\n"
+            "Deeper: status, report, fuel. Planning: coach -> eval-coach -> revise-plan -> plan-to-ics."
         ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
 
@@ -227,6 +236,69 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "doctor", help="Check your setup and data, and suggest the next command"
     ).set_defaults(func=cmd_doctor)
+
+    today_p = sub.add_parser(
+        "today", help="Daily brief: update data, readiness, today's session, fueling"
+    )
+    today_p.add_argument("--no-fetch", action="store_true", help="Use saved data; don't download.")
+    today_p.add_argument(
+        "--quiet", action="store_true", help="Only save today.txt (for scheduled runs)."
+    )
+    today_p.add_argument("--notify", action="store_true", help="Show a desktop notification.")
+    today_p.add_argument("--verbose", action="store_true", help="Show the download output.")
+    today_p.set_defaults(func=cmd_today)
+
+    status_p = sub.add_parser(
+        "status", help="Training status: trends, intensity mix, plan adherence, race checks, flags"
+    )
+    status_p.add_argument("--weeks", type=int, default=8, help="Weeks to show (default 8).")
+    status_p.add_argument("--json", action="store_true", help="Print the full report as JSON.")
+    status_p.add_argument(
+        "--explain", action="store_true", help="Also ask the AI coach to interpret it."
+    )
+    status_p.add_argument("--model", default=None, help="Model for --explain.")
+    status_p.set_defaults(func=cmd_status)
+
+    fuel_p = sub.add_parser("fuel", help="Fueling targets for your upcoming plan days")
+    fuel_p.add_argument("--days", type=int, default=7, help="Days to show (default 7).")
+    fuel_p.add_argument("--json", action="store_true", help="Print targets as JSON.")
+    fuel_p.set_defaults(func=cmd_fuel)
+
+    report_p = sub.add_parser("report", help="Build an HTML report with charts and open it")
+    report_p.add_argument("--output", default=None, help="Where to save (default: report.html).")
+    report_p.add_argument("--no-open", action="store_true", help="Don't open it in the browser.")
+    report_p.set_defaults(func=cmd_report)
+
+    usage_p = sub.add_parser("usage", help="AI calls, tokens and cost over recent days")
+    usage_p.add_argument("--days", type=int, default=30)
+    usage_p.add_argument("--json", action="store_true")
+    usage_p.set_defaults(func=cmd_usage)
+
+    config_p = sub.add_parser("config", help="Show or change profile settings")
+    config_sub = config_p.add_subparsers(dest="config_action")
+    show_p = config_sub.add_parser("show", help="List settings and where each value comes from")
+    show_p.add_argument("--json", action="store_true")
+    set_p = config_sub.add_parser("set", help="Set a value in the profile file")
+    set_p.add_argument("key")
+    set_p.add_argument("value")
+    set_p.add_argument("--force", action="store_true", help="Allow settings not in the list.")
+    unset_p = config_sub.add_parser("unset", help="Remove a value from the profile file")
+    unset_p.add_argument("key")
+    config_sub.add_parser("path", help="Print the profile file path")
+    config_p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+    config_p.set_defaults(func=cmd_config)
+
+    completion_p = sub.add_parser("completion", help="Print a shell completion script")
+    completion_p.add_argument("shell", choices=["bash", "zsh", "fish"])
+    completion_p.set_defaults(func=cmd_completion)
+
+    schedule_p = sub.add_parser("schedule", help="Run `today` automatically every morning")
+    schedule_sub = schedule_p.add_subparsers(dest="schedule_action")
+    install_p = schedule_sub.add_parser("install", help="Schedule a daily sync")
+    install_p.add_argument("--time", default="06:30", help="HH:MM (default 06:30).")
+    schedule_sub.add_parser("remove", help="Remove the daily sync")
+    schedule_sub.add_parser("status", help="Show the schedule")
+    schedule_p.set_defaults(func=cmd_schedule)
 
     auth_p = sub.add_parser("auth-strava", help="Run Strava auth flow (opens local server)")
     auth_p.add_argument(
@@ -266,7 +338,7 @@ def build_parser() -> argparse.ArgumentParser:
     coach_p.add_argument(
         "--prompt",
         default="training-plan",
-        choices=["training-plan", "recovery-status", "meal-plan", "session-review"],
+        choices=["training-plan", "recovery-status", "meal-plan", "session-review", "race-fueling"],
     )
     _add_llm_model_args(coach_p)
     coach_p.add_argument("--days", type=int, default=None)
@@ -375,8 +447,8 @@ def build_parser() -> argparse.ArgumentParser:
     cycle_p = sub.add_parser(
         "run-training-cycle",
         help=(
-            "Run the full Intervals-backed planning workflow: run-all-intervals -> forecast -> "
-            "coach 28-day plan -> soft eval -> revise -> soft eval revised plan"
+            "Run the full planning workflow: fetch data -> forecast -> coach 28-day plan -> "
+            "soft eval -> revise -> soft eval revised plan"
         ),
     )
     _add_clean_args(cycle_p)
@@ -410,7 +482,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=_env_int("TRAILTRAINING_MAX_CONSEC_HARD", 2),
     )
-    cycle_p.set_defaults(func=cmd_run_training_cycle, soft_eval_runs=2)
+    cycle_p.add_argument(
+        "--wellness-provider",
+        default=None,
+        choices=["auto", "garmin", "intervals"],
+        help="Where to fetch sleep/HRV/resting HR from (default: auto).",
+    )
+    # One soft-eval run per evaluation by default: half the AI cost of two runs.
+    cycle_p.set_defaults(func=cmd_run_training_cycle, soft_eval_runs=1)
 
     ics_p = sub.add_parser(
         "plan-to-ics", help="Export most recent training plan to a .ics calendar file"
@@ -438,6 +517,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="no_open",
         help="Do not auto-open with Calendar.app after writing (macOS only)",
+    )
+    ics_p.add_argument(
+        "--no-fuel",
+        action="store_true",
+        dest="no_fuel",
+        help="Leave fueling notes out of the event descriptions.",
     )
     ics_p.set_defaults(func=cmd_plan_to_ics)
 

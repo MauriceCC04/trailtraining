@@ -84,6 +84,7 @@ def plan_to_ics(
     calendar_name: str = "Training Plan",
     timezone_id: str | None = None,
     uid_namespace: str | None = None,
+    fueling: dict[str, list[str]] | None = None,
 ) -> str:
     """Return ICS text for a TrainingPlanArtifact.
 
@@ -146,6 +147,9 @@ def plan_to_ics(
             desc_parts.append(f"Intensity: {day.target_intensity}")
         if day.terrain and day.terrain not in ("N/A", ""):
             desc_parts.append(f"Terrain: {day.terrain}")
+        fuel_lines = (fueling or {}).get(day_date.isoformat())
+        if fuel_lines:
+            desc_parts.append("Fuel:\n" + "\n".join(f"- {line}" for line in fuel_lines))
         description = _ics_escape("\n\n".join(desc_parts))
 
         summary = _ics_escape(day.title)
@@ -225,6 +229,30 @@ def find_latest_plan(prompting_dir: str) -> Path:
     return min(recent, key=lambda p: _PLAN_CANDIDATES.index(p.name))
 
 
+def _fueling_by_date(artifact: TrainingPlanArtifact, prompting_dir: Path) -> dict[str, list[str]]:
+    """Fueling notes per plan day; empty if they can't be computed."""
+    import logging
+    import os
+
+    from trailtraining.nutrition.targets import build_nutrition_targets, fueling_details
+    from trailtraining.util.state import load_json
+
+    try:
+        combined = load_json(prompting_dir / "combined_summary.json", default=None)
+        plan = artifact.model_dump(mode="json")
+        first = min((d.date for d in artifact.plan.days), default=None)
+        targets = build_nutrition_targets(
+            plan,
+            combined if isinstance(combined, list) else [],
+            goal=(os.getenv("TRAILTRAINING_PRIMARY_GOAL") or "").strip(),
+            today=first,
+        )
+        return {d["date"]: fueling_details(d) for d in targets["days"] if d["band"] != "rest"}
+    except Exception as exc:  # fueling notes are a nice-to-have
+        logging.getLogger(__name__).debug("No fueling notes: %s", exc)
+        return {}
+
+
 def export_plan_to_ics(
     prompting_dir: str,
     *,
@@ -232,6 +260,7 @@ def export_plan_to_ics(
     start_hour: int = 7,
     calendar_name: str = "Training Plan",
     timezone_id: str | None = None,
+    include_fueling: bool = True,
 ) -> tuple[Path, Path]:
     """Load the most recent plan, write an ICS file, return (plan_path, ics_path)."""
 
@@ -245,6 +274,7 @@ def export_plan_to_ics(
         start_hour=start_hour,
         calendar_name=calendar_name,
         timezone_id=timezone_id,
+        fueling=_fueling_by_date(artifact, Path(prompting_dir)) if include_fueling else None,
     )
 
     if output_path:

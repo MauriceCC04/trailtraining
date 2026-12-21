@@ -230,31 +230,86 @@ def sport_default_factor(activity: Mapping[str, Any]) -> float:
     return DEFAULT_SPORT_FACTOR
 
 
+# Zone edges as a share of HR reserve (kept in sync with analysis.labels).
+_ZONE_EDGES = (("recovery", 0.55), ("easy", 0.72), ("moderate", 0.82))
+_HIST_BIN_BPM = 5
+
+
+def _zone_for(x: float) -> str:
+    for name, upper in _ZONE_EDGES:
+        if x < upper:
+            return name
+    return "hard"
+
+
+def histogram_effort(
+    histogram: Mapping[str, Any], profile: HeartRateProfile
+) -> Optional[dict[str, Any]]:
+    """Time-weighted TRIMP from a heart-rate histogram ({bin_start_bpm: seconds})."""
+    if not profile.usable or profile.max_hr is None or profile.resting_hr is None:
+        return None
+    total = weighted = x_sum = 0.0
+    zones = {"recovery": 0.0, "easy": 0.0, "moderate": 0.0, "hard": 0.0}
+    for key, secs in histogram.items():
+        try:
+            bpm = float(key) + _HIST_BIN_BPM / 2.0
+            seconds = float(secs)
+        except (TypeError, ValueError):
+            continue
+        if seconds <= 0:
+            continue
+        x = min(1.0, max(0.0, (bpm - profile.resting_hr) / (profile.max_hr - profile.resting_hr)))
+        total += seconds
+        weighted += seconds * _trimp_weight(x) / _REFERENCE_WEIGHT
+        x_sum += seconds * x
+        zones[_zone_for(x)] += seconds
+    if total < 300:  # under 5 minutes of usable samples: not reliable
+        return None
+    return {
+        "factor": min(MAX_FACTOR, max(MIN_FACTOR, weighted / total)),
+        "intensity": x_sum / total,
+        "zones": {k: round(v) for k, v in zones.items()},
+    }
+
+
 def score_activity(activity: Mapping[str, Any], profile: HeartRateProfile) -> dict[str, Any]:
     """Return the effort fields stored on each activity in combined_summary.json."""
     moving = _num(activity.get("moving_time"))
     hours = moving / 3600.0 if moving and moving > 0 else 0.0
 
-    avg_hr = _in_range(_num(activity.get("average_heartrate")), (30.0, 240.0))
     factor: Optional[float] = None
     intensity: Optional[float] = None
-    if avg_hr is not None:
-        intensity = hr_reserve_fraction(avg_hr, profile)
-        factor = hr_effort_factor(avg_hr, profile)
+    zones: Optional[dict[str, int]] = None
+    basis = "sport_default"
+
+    histogram = activity.get("hr_histogram")
+    if isinstance(histogram, Mapping) and histogram:
+        scored = histogram_effort(histogram, profile)
+        if scored is not None:
+            factor, intensity, zones = scored["factor"], scored["intensity"], scored["zones"]
+            basis = "heart_rate_stream"
+
+    if factor is None:
+        avg_hr = _in_range(_num(activity.get("average_heartrate")), (30.0, 240.0))
+        if avg_hr is not None:
+            intensity = hr_reserve_fraction(avg_hr, profile)
+            factor = hr_effort_factor(avg_hr, profile)
+            basis = "heart_rate"
 
     if factor is None:
         factor = sport_default_factor(activity)
         basis = "sport_default"
         intensity = None
-    else:
-        basis = "heart_rate"
 
-    return {
+    out: dict[str, Any] = {
         "training_load_hours": round(hours * factor, 4),
         "load_factor": round(factor, 3),
         "load_basis": basis,
         "intensity_hrr": round(intensity, 3) if intensity is not None else None,
     }
+    if zones is not None:
+        out["hr_zone_seconds"] = zones
+    return out
 
 
 def annotate_combined(
@@ -278,8 +333,9 @@ def annotate_combined(
 
     profile = estimate_hr_profile(activities, resting_values, env=env)
 
-    counts = {"heart_rate": 0, "sport_default": 0}
+    counts = {"heart_rate_stream": 0, "heart_rate": 0, "sport_default": 0}
     for activity in activities:
+        activity.pop("hr_zone_seconds", None)
         fields = score_activity(activity, profile)
         activity.update(fields)
         counts[fields["load_basis"]] += 1

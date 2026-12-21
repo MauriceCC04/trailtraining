@@ -195,7 +195,8 @@ def _check_effort_model(r: _Report, prompting: Path, fetch_cmd: str) -> None:
 
     hr = model.get("heart_rate_profile") or {}
     counts = model.get("activities_scored") or {}
-    by_hr, by_sport = counts.get("heart_rate", 0), counts.get("sport_default", 0)
+    by_hr = counts.get("heart_rate", 0) + counts.get("heart_rate_stream", 0)
+    by_sport = counts.get("sport_default", 0)
     if not hr.get("usable"):
         r.warn(
             "Effort scoring has no heart-rate profile",
