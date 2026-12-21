@@ -174,7 +174,11 @@ def call_with_param_fallback(client: OpenAI, kwargs: dict[str, Any]) -> Any:
     last_exc: Optional[Exception] = None
     for label, kw in attempts:
         try:
-            return client.responses.create(**kw)
+            response = client.responses.create(**kw)
+            from trailtraining.llm.usage import record as _record_usage
+
+            _record_usage(response, model=kw.get("model"))
+            return response
         except Exception as exc:
             try:
                 _classify_and_raise(exc)

@@ -32,6 +32,10 @@ def main(argv: list[str] | None = None) -> None:
     apply_profile(args.profile)
     configure_logging(args.log_level)
 
+    from trailtraining.llm.usage import set_context
+
+    set_context(command=getattr(args, "command", None))
+
     args.func(args)
 
 

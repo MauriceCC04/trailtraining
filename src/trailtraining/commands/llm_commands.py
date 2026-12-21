@@ -386,12 +386,25 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
         runtime = config.current()
         prompting_dir = Path(runtime.paths.prompting_directory)
 
-        print("==> Step 1/6: run-all-intervals")
-        run_all_intervals.main(
-            clean=getattr(args, "clean", False),
-            clean_processing=getattr(args, "clean_processing", False),
-            clean_prompting=getattr(args, "clean_prompting", False),
-        )
+        from trailtraining.providers import resolve_wellness_provider
+
+        requested = getattr(args, "wellness_provider", None)
+        provider = resolve_wellness_provider(
+            None if requested in (None, "auto") else requested
+        ).provider
+        clean_kwargs = {
+            "clean": getattr(args, "clean", False),
+            "clean_processing": getattr(args, "clean_processing", False),
+            "clean_prompting": getattr(args, "clean_prompting", False),
+        }
+        if provider == "intervals":
+            print("==> Step 1/6: fetch data (Intervals.icu + Strava)")
+            run_all_intervals.main(**clean_kwargs)
+        else:
+            from trailtraining.pipelines import run_all
+
+            print(f"==> Step 1/6: fetch data ({provider} + Strava)")
+            run_all.main(wellness_provider=provider, **clean_kwargs)
 
         print("==> Step 2/6: forecast")
         forecast_result = run_forecasts(input_dir=str(prompting_dir), output_path=None)
@@ -450,7 +463,7 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
             report_path=str(original_report_path),
             output_path=None,
             soft_eval_enabled=True,
-            soft_eval_runs=max(1, int(getattr(args, "soft_eval_runs", 2) or 2)),
+            soft_eval_runs=max(1, int(getattr(args, "soft_eval_runs", 1) or 1)),
             exit_on_violations=False,
         )
 
@@ -499,7 +512,7 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
             report_path=str(revised_report_path),
             output_path=None,
             soft_eval_enabled=True,
-            soft_eval_runs=max(1, int(getattr(args, "soft_eval_runs", 2) or 2)),
+            soft_eval_runs=max(1, int(getattr(args, "soft_eval_runs", 1) or 1)),
             exit_on_violations=False,
         )
 

@@ -330,6 +330,21 @@ def main() -> None:
     slim_new = [_slim_activity(a) for a in raw_new]
     merged = _merge_by_id(existing, slim_new)
 
+    from trailtraining.pipelines import strava_streams
+
+    strava_streams.carry_over_histograms(existing, merged)
+    if strava_streams.streams_enabled():
+        counts = strava_streams.fill_histograms(session, access_token, merged)
+        if counts["fetched"] or counts["remaining"]:
+            print(
+                f"Heart-rate details: {counts['fetched']} activities updated"
+                + (
+                    f", {counts['remaining']} still to fetch on later runs"
+                    if counts["remaining"]
+                    else ""
+                )
+            )
+
     max_start_ts = 0
     for a in merged:
         dt = _parse_strava_datetime(a.get("start_date"))

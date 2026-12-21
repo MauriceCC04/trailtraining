@@ -67,6 +67,12 @@ OPENROUTER_API_KEY=""
 # TRAILTRAINING_MAX_HR="188"
 # TRAILTRAINING_RESTING_HR="48"
 
+# --- Nutrition (optional) -----------------------------------------------------
+# Weight is used for fueling targets in grams (otherwise taken from Intervals.icu).
+# TRAILTRAINING_WEIGHT_KG="70"
+# TRAILTRAINING_DIET_NOTES="vegetarian, no nuts, 20 min cooking on weekdays"
+# TRAILTRAINING_RACE_HOURS="6.5"
+
 # --- Coaching preferences -----------------------------------------------------
 TRAILTRAINING_PRIMARY_GOAL=""
 TRAILTRAINING_LIFESTYLE_NOTES=""
@@ -90,6 +96,7 @@ def render_profile(values: dict[str, str]) -> str:
         ),
         ("AI coaching", ["OPENROUTER_API_KEY"]),
         ("Heart rate", ["TRAILTRAINING_MAX_HR", "TRAILTRAINING_RESTING_HR"]),
+        ("Nutrition", ["TRAILTRAINING_WEIGHT_KG", "TRAILTRAINING_DIET_NOTES"]),
         (
             "Coaching preferences",
             [
@@ -152,6 +159,14 @@ def _bpm_range(lo: int, hi: int) -> Callable[[str], Optional[str]]:
     return check
 
 
+def _weight(value: str) -> Optional[str]:
+    try:
+        kg = float(value)
+    except ValueError:
+        return "Expected a number in kg, e.g. 70 or 68.5, or press Enter to skip."
+    return None if 25 <= kg <= 250 else "Expected a weight between 25 and 250 kg."
+
+
 def _choice(options: tuple[str, ...]) -> Callable[[str], Optional[str]]:
     def check(value: str) -> Optional[str]:
         return None if value in options else f"Choose one of: {', '.join(options)}."
@@ -190,6 +205,14 @@ def collect_values(input_fn: InputFn, secret_fn: InputFn) -> dict[str, str]:
     )
     values["TRAILTRAINING_RESTING_HR"] = _ask(
         input_fn, "  Resting heart rate (bpm)", validate=_bpm_range(30, 100)
+    )
+
+    print("\nNutrition (optional; press Enter to skip)")
+    values["TRAILTRAINING_WEIGHT_KG"] = _ask(
+        input_fn, "  Weight in kg (for fueling targets in grams)", validate=_weight
+    )
+    values["TRAILTRAINING_DIET_NOTES"] = _ask(
+        input_fn, "  Diet notes, e.g. 'vegetarian, no nuts, quick weekday meals'"
     )
 
     print("\nAI coaching (optional; press Enter to skip)")

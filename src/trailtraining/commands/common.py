@@ -19,6 +19,7 @@ def _run(func: Callable[[], None]) -> None:
     try:
         func()
     except SystemExit:
+        _print_usage_summary()
         raise
     except KeyboardInterrupt:
         print("\nCancelled.", file=sys.stderr)
@@ -42,6 +43,16 @@ def _run(func: Callable[[], None]) -> None:
             file=sys.stderr,
         )
         raise SystemExit(1) from err
+    else:
+        _print_usage_summary()
+
+
+def _print_usage_summary() -> None:
+    from trailtraining.llm.usage import session_summary_line
+
+    line = session_summary_line()
+    if line:
+        print(line, file=sys.stderr)
 
 
 def _env_truthy(name: str, default: bool = False) -> bool:

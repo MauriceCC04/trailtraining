@@ -157,7 +157,11 @@ def test_annotate_combined_stores_scores_used_by_every_report() -> None:
 
     model = annotate_combined(combined, env={})
 
-    assert model["activities_scored"] == {"heart_rate": 10, "sport_default": 1}
+    assert model["activities_scored"] == {
+        "heart_rate_stream": 0,
+        "heart_rate": 10,
+        "sport_default": 1,
+    }
     assert model["heart_rate_profile"]["usable"] is True
     walk = combined[-1]["activities"][1]
     assert walk["load_basis"] == "sport_default"

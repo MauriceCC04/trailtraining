@@ -48,6 +48,13 @@ def _summarize_activity(activity: dict[str, Any]) -> str:
         parts.append(f"{moving_time / 60:.0f} min")
     if isinstance(avg_hr, (int, float)):
         parts.append(f"avgHR {avg_hr:.0f}")
+    label = activity.get("session_label")
+    if isinstance(label, str) and label:
+        tags = [t for t in (activity.get("tags") or []) if isinstance(t, str)]
+        parts.append(f"type {label}" + (f" [{', '.join(tags)}]" if tags else ""))
+    load = activity.get("training_load_hours")
+    if isinstance(load, (int, float)) and not isinstance(load, bool):
+        parts.append(f"effort {load:.2f} effort-h")
     if isinstance(name, str) and name.strip():
         parts.append(f"({name.strip()})")
     return " - " + " | ".join(parts)
@@ -137,22 +144,41 @@ def _lifestyle_notes_section(lifestyle_notes: str) -> list[str]:
     ]
 
 
+# Stored key -> label shown to the model. Legacy/alternate keys are kept for older files.
+_WELLNESS_KEYS = (
+    ("sleepTimeSeconds", "sleep_h"),
+    ("sleepScore", "sleep_score"),
+    ("restingHeartRate", "resting_hr"),
+    ("avgOvernightHrv", "hrv_ms"),
+    ("weightKg", "weight_kg"),
+    ("soreness", "soreness_1to4"),
+    ("fatigue", "fatigue_1to4"),
+    ("stress", "stress_1to4"),
+    ("mood", "mood_1to4"),
+    ("motivation", "motivation_1to4"),
+    ("injury", "injury_1to4"),
+    ("sleep_score", "sleep_score"),
+    ("resting_hr", "resting_hr"),
+    ("readiness", "readiness"),
+)
+
+
+def _wellness_summary(sleep: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, label in _WELLNESS_KEYS:
+        v = sleep.get(key)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v == -1 or label in out:
+            continue
+        out[label] = round(v / 3600.0, 2) if key == "sleepTimeSeconds" else v
+    return out
+
+
 def _summarize_day(day: dict[str, Any]) -> str:
     lines = [f"## {day.get('date', 'unknown-date')}"]
     sleep = day.get("sleep")
     if isinstance(sleep, dict):
-        wanted = (
-            "sleep_score",
-            "score",
-            "duration",
-            "total_sleep",
-            "resting_hr",
-            "rhr",
-            "readiness",
-            "stress",
-        )
-        picked = {key: sleep[key] for key in wanted if key in sleep}
-        lines.append(f"Sleep: {picked}" if picked else "Sleep: (data present)")
+        picked = _wellness_summary(sleep)
+        lines.append(f"Wellness: {picked}" if picked else "Wellness: (no values)")
     else:
         lines.append("Sleep: (none)")
 
@@ -262,6 +288,7 @@ def build_prompt_text(
     plan_days: int = 7,
     effective_constraints: Optional[EffectiveConstraintContext] = None,
     calendar: Optional[PlanCalendar] = None,
+    extra_sections: Optional[list[str]] = None,
 ) -> str:
     sections = _build_common_sections(
         prompt_name=prompt_name,
@@ -284,6 +311,7 @@ def build_prompt_text(
         f"The output plan MUST contain exactly {plan_days} days in plan.days.",
         "",
         *calendar_prompt_lines(cal, plan_days=plan_days if is_plan else None),
+        *(extra_sections or []),
     ]
 
     budget = max_chars if max_chars > 0 else 200_000
@@ -337,6 +365,7 @@ def build_machine_plan_prompt_text(
     plan_days: int = 7,
     effective_constraints: Optional[EffectiveConstraintContext] = None,
     calendar: Optional[PlanCalendar] = None,
+    extra_sections: Optional[list[str]] = None,
 ) -> str:
     prompt = build_prompt_text(
         prompt_name="training-plan",
@@ -352,6 +381,7 @@ def build_machine_plan_prompt_text(
         plan_days=plan_days,
         effective_constraints=effective_constraints,
         calendar=calendar,
+        extra_sections=extra_sections,
     )
     return (
         prompt

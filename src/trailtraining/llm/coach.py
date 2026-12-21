@@ -32,6 +32,7 @@ from trailtraining.llm.plan_dates import (
     resolve_plan_calendar,
 )
 from trailtraining.llm.presets import get_system_prompt
+from trailtraining.llm.prompt_extras import build_prompt_extras
 from trailtraining.llm.rubrics import default_primary_goal_for_style
 from trailtraining.llm.schemas import (
     MACHINE_PLAN_SCHEMA,
@@ -127,6 +128,7 @@ def _build_prompt_text(
     plan_days: int = 7,
     effective_constraints: Optional[EffectiveConstraintContext] = None,
     calendar: Optional[PlanCalendar] = None,
+    extra_sections: Optional[list[str]] = None,
 ) -> str:
     return _coach_prompting.build_prompt_text(
         prompt_name=prompt_name,
@@ -142,6 +144,7 @@ def _build_prompt_text(
         plan_days=plan_days,
         effective_constraints=effective_constraints,
         calendar=calendar,
+        extra_sections=extra_sections,
     )
 
 
@@ -677,6 +680,7 @@ def _run_training_plan_pipeline(
     *,
     prompting_dir: Path,
     calendar: Optional[PlanCalendar] = None,
+    extra_sections: Optional[list[str]] = None,
 ) -> tuple[str, str]:
     machine_prompt = _coach_prompting.build_machine_plan_prompt_text(
         personal=source_data.personal,
@@ -691,6 +695,7 @@ def _run_training_plan_pipeline(
         plan_days=cfg.plan_days,
         effective_constraints=effective,
         calendar=calendar,
+        extra_sections=extra_sections,
     )
 
     machine_kwargs: dict[str, Any] = {
@@ -873,6 +878,13 @@ def run_coach_brief(
     )
     if stale_note := calendar.stale_data_message():
         log.warning("%s", stale_note)
+    extras = build_prompt_extras(
+        prompt,
+        source_data.combined,
+        paths.prompting_directory,
+        goal=(cfg.primary_goal or "").strip(),
+        today=calendar.today,
+    )
     detail_days = max(
         1,
         min(
@@ -910,6 +922,7 @@ def run_coach_brief(
             output_path,
             prompting_dir=paths.prompting_directory,
             calendar=calendar,
+            extra_sections=extras,
         )
 
     prompt_text = _build_prompt_text(
@@ -926,6 +939,7 @@ def run_coach_brief(
         detail_days=detail_days,
         plan_days=cfg.plan_days,
         calendar=calendar,
+        extra_sections=extras,
     )
     api_kwargs: dict[str, Any] = {
         "model": cfg.model,

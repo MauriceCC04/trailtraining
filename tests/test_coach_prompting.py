@@ -208,8 +208,27 @@ class TestSummarizeDay:
             "activities": [],
         }
         result = _summarize_day(day)
-        assert "Sleep:" in result
+        assert "Wellness:" in result
         assert "Sleep: (none)" not in result
+
+    def test_includes_real_stored_wellness_values(self) -> None:
+        day: dict[str, Any] = {
+            "date": "2026-03-01",
+            "sleep": {
+                "sleepTimeSeconds": 27000,
+                "restingHeartRate": 47,
+                "avgOvernightHrv": -1,
+                "fatigue": 3,
+                "weightKg": 70.4,
+            },
+            "activities": [],
+        }
+        result = _summarize_day(day)
+        assert "'sleep_h': 7.5" in result
+        assert "'resting_hr': 47" in result
+        assert "hrv_ms" not in result  # -1 = missing
+        assert "'fatigue_1to4': 3" in result
+        assert "'weight_kg': 70.4" in result
 
 
 # ---------------------------------------------------------------------------

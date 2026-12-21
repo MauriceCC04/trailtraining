@@ -47,6 +47,7 @@ Context:
 - Prefer total_training_load_hours as the primary load metric (effort-hours: 1.0 = one hour of easy aerobic effort, weighted by heart-rate intensity), especially when distance is 0
 - Recovery data is under `sleep`: sleepTimeSeconds, avgOvernightHrv, restingHeartRate.
 - Missing values may be -1 (treat as missing).
+- The "Training status" section has computed flags, intensity mix and adherence: act on its flags.
 
 Constraints:
 - Do not hard-code thresholds. Use comparisons to recent baselines (prefer 7-day vs 28-day when rollups exist).
