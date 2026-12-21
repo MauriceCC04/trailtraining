@@ -27,9 +27,13 @@ from trailtraining.commands.pipeline_commands import (
 from trailtraining.commands.tools_commands import (
     cmd_completion,
     cmd_config,
+    cmd_migrate,
+    cmd_open,
+    cmd_profiles,
     cmd_report,
     cmd_schedule,
     cmd_usage,
+    cmd_use,
 )
 
 
@@ -208,10 +212,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
 
+    from trailtraining.home import default_profile
+
     parser.add_argument(
         "--profile",
-        default=os.getenv("TRAILTRAINING_PROFILE", "default"),
-        help="Profile name (loads ~/.trailtraining/profiles/<profile>.env and isolates data dirs).",
+        default=default_profile(),
+        help=(
+            "Whose data to use (a folder in ~/TrailTraining). Default: the profile chosen "
+            "with `trailtraining use`, or the only one."
+        ),
     )
     parser.add_argument(
         "--log-level",
@@ -223,7 +232,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     init_p = sub.add_parser(
-        "init", help="Create a profile file (~/.trailtraining/profiles/<profile>.env)"
+        "init", help="Set up a person: creates ~/TrailTraining/<profile>/settings.env"
     )
     init_p.add_argument("--force", action="store_true", help="Overwrite an existing profile.")
     init_p.add_argument(
@@ -242,10 +251,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     today_p.add_argument("--no-fetch", action="store_true", help="Use saved data; don't download.")
     today_p.add_argument(
-        "--quiet", action="store_true", help="Only save today.txt (for scheduled runs)."
+        "--quiet", action="store_true", help="Only save Reports/today.txt (for scheduled runs)."
     )
     today_p.add_argument("--notify", action="store_true", help="Show a desktop notification.")
     today_p.add_argument("--verbose", action="store_true", help="Show the download output.")
+    today_p.add_argument("--all", action="store_true", help="Run for every profile.")
     today_p.set_defaults(func=cmd_today)
 
     status_p = sub.add_parser(
@@ -257,6 +267,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--explain", action="store_true", help="Also ask the AI coach to interpret it."
     )
     status_p.add_argument("--model", default=None, help="Model for --explain.")
+    status_p.add_argument("--all", action="store_true", help="Run for every profile.")
     status_p.set_defaults(func=cmd_status)
 
     fuel_p = sub.add_parser("fuel", help="Fueling targets for your upcoming plan days")
@@ -267,6 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
     report_p = sub.add_parser("report", help="Build an HTML report with charts and open it")
     report_p.add_argument("--output", default=None, help="Where to save (default: report.html).")
     report_p.add_argument("--no-open", action="store_true", help="Don't open it in the browser.")
+    report_p.add_argument("--all", action="store_true", help="Build a report for every profile.")
     report_p.set_defaults(func=cmd_report)
 
     usage_p = sub.add_parser("usage", help="AI calls, tokens and cost over recent days")
@@ -282,11 +294,36 @@ def build_parser() -> argparse.ArgumentParser:
     set_p.add_argument("key")
     set_p.add_argument("value")
     set_p.add_argument("--force", action="store_true", help="Allow settings not in the list.")
+    set_p.add_argument(
+        "--shared", action="store_true", help="Save in the shared settings used by every profile."
+    )
     unset_p = config_sub.add_parser("unset", help="Remove a value from the profile file")
     unset_p.add_argument("key")
+    unset_p.add_argument("--shared", action="store_true", help="Remove from the shared settings.")
     config_sub.add_parser("path", help="Print the profile file path")
     config_p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
     config_p.set_defaults(func=cmd_config)
+
+    sub.add_parser("profiles", help="List the people set up on this computer").set_defaults(
+        func=cmd_profiles
+    )
+    use_p = sub.add_parser("use", help="Choose whose data commands use by default")
+    use_p.add_argument("name")
+    use_p.set_defaults(func=cmd_use)
+
+    open_p = sub.add_parser("open", help="Open a folder in Finder (default: Reports)")
+    open_p.add_argument(
+        "what", nargs="?", default="reports", choices=["reports", "data", "settings", "home"]
+    )
+    open_p.set_defaults(func=cmd_open)
+
+    migrate_p = sub.add_parser(
+        "migrate", help="Move old-style profiles and data folders into ~/TrailTraining"
+    )
+    migrate_p.add_argument("--dry-run", action="store_true", help="Only show what would move.")
+    migrate_p.add_argument("--yes", action="store_true", help="Don't ask for confirmation.")
+    migrate_p.add_argument("--only", default=None, metavar="NAME", help="Migrate one profile.")
+    migrate_p.set_defaults(func=cmd_migrate)
 
     completion_p = sub.add_parser("completion", help="Print a shell completion script")
     completion_p.add_argument("shell", choices=["bash", "zsh", "fish"])
@@ -296,6 +333,9 @@ def build_parser() -> argparse.ArgumentParser:
     schedule_sub = schedule_p.add_subparsers(dest="schedule_action")
     install_p = schedule_sub.add_parser("install", help="Schedule a daily sync")
     install_p.add_argument("--time", default="06:30", help="HH:MM (default 06:30).")
+    install_p.add_argument(
+        "--all", action="store_true", help="One daily run covering every profile."
+    )
     schedule_sub.add_parser("remove", help="Remove the daily sync")
     schedule_sub.add_parser("status", help="Show the schedule")
     schedule_p.set_defaults(func=cmd_schedule)

@@ -7,7 +7,6 @@ import os
 import shutil
 import subprocess
 import sys
-from pathlib import Path
 
 from trailtraining.data import garmin as garmin_processing
 from trailtraining.pipelines import download_garmin_data
@@ -17,8 +16,9 @@ def main() -> None:
     print("Starting Garmin data processing pipeline...")
 
     # Profile-specific HOME for GarminDb so auth/session/cache can't leak across users
-    profile = (os.getenv("TRAILTRAINING_PROFILE", "default") or "default").strip() or "default"
-    gdb_home = Path.home() / ".trailtraining" / "garmin" / profile / "garmindb_home"
+    from trailtraining.home import garmin_dir
+
+    gdb_home = garmin_dir() / "garmindb_home"
     gdb_home.mkdir(parents=True, exist_ok=True)
 
     # Write active GarminDb config under the profile-specific HOME

@@ -638,3 +638,32 @@ def test_fueling_details_formatting() -> None:
         line.startswith("During: 30-60 g carbs/h, 400-800 ml fluid/h. Start fueling")
         for line in fueling_details(long)
     )
+
+
+def test_status_and_fuel_publish_to_reports(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys
+) -> None:
+    import argparse
+
+    from trailtraining import home
+    from trailtraining.commands import insight_commands
+    from trailtraining.util.state import save_json
+
+    base = tmp_path / "data"
+    (base / "prompting").mkdir(parents=True)
+    save_json(base / "prompting" / "combined_summary.json", _combined(), compact=False)
+    save_json(
+        base / "prompting" / "coach_brief_training-plan.json", _plan(date.today(), 7), compact=False
+    )
+    monkeypatch.setenv("TRAILTRAINING_BASE_DIR", str(base))
+    monkeypatch.setenv("TRAILTRAINING_PROFILE", "me")
+
+    insight_commands.cmd_status(argparse.Namespace(weeks=4, explain=False, model=None, json=False))
+    insight_commands.cmd_fuel(argparse.Namespace(json=False, days=3))
+    out = capsys.readouterr().out
+
+    reports = home.reports_dir("me")
+    assert (reports / "status.txt").read_text().strip()
+    fueling = (reports / "fueling.txt").read_text()
+    assert fueling.startswith("Fueling targets") and "not medical advice" in fueling.lower()
+    assert "[Report]" in out and (base / "prompting" / "nutrition_targets.json").exists()

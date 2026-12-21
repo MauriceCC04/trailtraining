@@ -36,7 +36,10 @@ def completion_script(shell: str, parser: argparse.ArgumentParser) -> str:
     subs = _subcommands(parser)
     commands = " ".join(sorted(subs))
     globals_ = " ".join(_global_options(parser))
-    profiles_dir = "$HOME/.trailtraining/profiles"
+    list_profiles_cmd = (
+        'ls -d "${TRAILTRAINING_HOME:-$HOME/TrailTraining}"/*/ 2>/dev/null | xargs -n1 basename; '
+        "ls $HOME/.trailtraining/profiles 2>/dev/null | sed 's/\\.env$//'"
+    )
 
     if shell in {"bash", "zsh"}:
         cases = "\n".join(
@@ -48,7 +51,7 @@ _trailtraining() {{
     cur="${{COMP_WORDS[COMP_CWORD]}}"
     prev="${{COMP_WORDS[COMP_CWORD-1]}}"
     if [[ "$prev" == "--profile" ]]; then
-        COMPREPLY=( $(compgen -W "$(ls {profiles_dir} 2>/dev/null | sed 's/\\.env$//')" -- "$cur") )
+        COMPREPLY=( $(compgen -W "$({list_profiles_cmd})" -- "$cur") )
         return
     fi
     cmd=""
@@ -80,7 +83,8 @@ _trailtraining() {{
             "complete -c trailtraining -f",
             f"complete -c trailtraining -n __fish_use_subcommand -a '{commands}'",
             "complete -c trailtraining -l profile -x -a "
-            f"'(ls {profiles_dir} 2>/dev/null | string replace .env \"\")'",
+            "'(path basename $HOME/TrailTraining/*/ 2>/dev/null; "
+            'ls $HOME/.trailtraining/profiles 2>/dev/null | string replace .env "")\'',
         ]
         for name, opts in sorted(subs.items()):
             for opt in opts:
@@ -123,7 +127,9 @@ def launchd_plist_path(profile: str) -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{_label(profile)}.plist"
 
 
-def schedule_command(profile: str) -> list[str]:
+def schedule_command(profile: str, *, all_profiles: bool = False) -> list[str]:
+    if all_profiles:
+        return [_executable(), "today", "--all", "--quiet", "--notify"]
     return [_executable(), "--profile", profile, "today", "--quiet", "--notify"]
 
 
@@ -140,9 +146,11 @@ def _parse_time(value: str) -> tuple[int, int]:
     return hour, minute
 
 
-def install_schedule(profile: str, at: str, *, log_dir: Path) -> str:
+def install_schedule(profile: str, at: str, *, log_dir: Path, all_profiles: bool = False) -> str:
     hour, minute = _parse_time(at)
-    command = schedule_command(profile)
+    command = schedule_command(profile, all_profiles=all_profiles)
+    if all_profiles:
+        profile = "all"
     log_dir.mkdir(parents=True, exist_ok=True)
 
     if sys.platform == "darwin":

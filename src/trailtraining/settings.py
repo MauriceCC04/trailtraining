@@ -64,7 +64,15 @@ _KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 
 def profile_path(profile: str) -> Path:
-    return Path.home() / ".trailtraining" / "profiles" / f"{profile}.env"
+    from trailtraining.home import settings_file
+
+    return settings_file(profile)
+
+
+def shared_path() -> Path:
+    from trailtraining.home import shared_settings_file
+
+    return shared_settings_file()
 
 
 def read_profile_values(path: Path) -> dict[str, str]:
@@ -91,14 +99,17 @@ def mask(value: str) -> str:
 
 
 def describe_settings(profile: str) -> list[dict[str, str]]:
-    path = profile_path(profile)
-    in_file = read_profile_values(path)
+    in_file = read_profile_values(profile_path(profile))
+    in_shared = read_profile_values(shared_path())
     rows = []
     for s in SETTINGS:
         env_value = os.environ.get(s.key)
         file_value = in_file.get(s.key)
+        shared_value = in_shared.get(s.key)
         if file_value is not None and file_value != "" and env_value in (None, file_value):
             value, source = file_value, "profile"
+        elif shared_value not in (None, "") and env_value in (None, shared_value):
+            value, source = str(shared_value), "shared"
         elif env_value not in (None, ""):
             value, source = str(env_value), "environment"
         else:
@@ -125,7 +136,14 @@ def _validate(key: str, value: Optional[str]) -> None:
         raise ConfigError(message="Values cannot contain line breaks.")
 
 
-def set_value(profile: str, key: str, value: str, *, allow_unknown: bool = False) -> Path:
+def set_value(
+    profile: str,
+    key: str,
+    value: str,
+    *,
+    allow_unknown: bool = False,
+    shared: bool = False,
+) -> Path:
     from trailtraining.init_profile import quote_env_value
 
     key = key.strip().upper()
@@ -135,7 +153,7 @@ def set_value(profile: str, key: str, value: str, *, allow_unknown: bool = False
             message=f"Unknown setting: {key}",
             hint="See `trailtraining config show` for the list, or add --force to set it anyway.",
         )
-    path = profile_path(profile)
+    path = shared_path() if shared else profile_path(profile)
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     new_line = f"{key}={quote_env_value(value)}"
@@ -155,10 +173,10 @@ def set_value(profile: str, key: str, value: str, *, allow_unknown: bool = False
     return path
 
 
-def unset_value(profile: str, key: str) -> bool:
+def unset_value(profile: str, key: str, *, shared: bool = False) -> bool:
     key = key.strip().upper()
     _validate(key, None)
-    path = profile_path(profile)
+    path = shared_path() if shared else profile_path(profile)
     if not path.exists():
         return False
     pattern = re.compile(rf"^\s*(export\s+)?{re.escape(key)}\s*=")

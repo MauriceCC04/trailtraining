@@ -59,14 +59,28 @@ def _port_in_use(host: str, port: int) -> bool:
 
 
 def _check_profile(r: _Report, profile: str, cmd: str) -> None:
+    from trailtraining import home
+
     _section("Profile")
-    env_path = Path.home() / ".trailtraining" / "profiles" / f"{profile}.env"
+    env_path = home.settings_file(profile)
     if env_path.exists():
-        r.ok("Profile file", str(env_path))
+        r.ok("Settings", str(env_path))
     else:
-        r.warn("Profile file not found", f"{env_path} (settings come only from your shell)")
+        r.warn("Settings file not found", f"{env_path} (settings come only from your shell)")
         r.suggest(f"{cmd} init")
+    if home.shared_settings_file().exists():
+        r.ok("Shared settings", str(home.shared_settings_file()))
+    r.ok("Reports", str(home.reports_dir(profile)))
     r.ok("Data folder", config.base_dir())
+    if not home.uses_new_layout(profile):
+        r.warn(
+            "Old folder layout",
+            f"run `trailtraining migrate --dry-run` to see how it would move into {home.home_root()}",
+        )
+        r.suggest("trailtraining migrate --dry-run")
+    others = [p.name for p in home.list_profiles() if p.name != profile]
+    if others:
+        r.ok("Other profiles", ", ".join(others))
 
 
 def _check_strava(r: _Report, cmd: str) -> None:

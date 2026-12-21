@@ -107,15 +107,19 @@ def _load_env_file(path: Path) -> None:
 
 
 def apply_profile(profile: str) -> str:
+    """Load a profile's settings into the environment.
+
+    Precedence: shell environment > the profile's settings > shared settings
+    (~/TrailTraining/settings.env). Old-style profiles (~/.trailtraining/profiles)
+    keep working until `trailtraining migrate`.
+    """
+    from trailtraining import home
+
     profile = (profile or "default").strip() or "default"
     os.environ["TRAILTRAINING_PROFILE"] = profile
 
-    env_path = Path.home() / ".trailtraining" / "profiles" / f"{profile}.env"
-    _load_env_file(env_path)
+    _load_env_file(home.settings_file(profile))
+    _load_env_file(home.shared_settings_file())
 
-    os.environ.setdefault(
-        "TRAILTRAINING_BASE_DIR",
-        str(Path.home() / "trailtraining-data" / profile),
-    )
-
+    os.environ.setdefault("TRAILTRAINING_BASE_DIR", str(home.default_data_dir(profile)))
     return profile
