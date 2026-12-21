@@ -24,6 +24,9 @@ from trailtraining.util.text import _safe_json_snippet
 
 log = logging.getLogger(__name__)
 
+# A 28-day plan is 35-50k characters; a lower limit would hide its last weeks from the evaluator.
+_PLAN_MAX_CHARS = 120_000
+
 # ---------------------------------------------------------------------------
 # Rubric batches for decomposed evaluation
 # ---------------------------------------------------------------------------
@@ -990,7 +993,7 @@ def _build_batch_prompt(
             _safe_json_snippet(rollups or {}, max_chars=8_000),
             "",
             "## Training plan JSON",
-            _safe_json_snippet(plan_obj, max_chars=40_000),
+            _safe_json_snippet(plan_obj, max_chars=_PLAN_MAX_CHARS),
             "",
             "## Output rules",
             "- Return JSON only - no markdown fences, no commentary.",
@@ -1023,7 +1026,7 @@ def _build_synthesis_prompt(
             _safe_json_snippet(all_marker_results, max_chars=25_000),
             "",
             "## Training plan JSON",
-            _safe_json_snippet(plan_obj, max_chars=25_000),
+            _safe_json_snippet(plan_obj, max_chars=_PLAN_MAX_CHARS),
             "",
             "## Output rules",
             "- Return JSON only.",
@@ -1209,7 +1212,7 @@ def _generate_marker_results_only(
                 _safe_json_snippet(rollups or {}, max_chars=8_000),
                 "",
                 "## Training plan JSON",
-                _safe_json_snippet(plan_obj, max_chars=35_000),
+                _safe_json_snippet(plan_obj, max_chars=_PLAN_MAX_CHARS),
                 "",
                 "## Output rules",
                 "- Return one marker_results item for every expected marker_id.",
@@ -1496,10 +1499,10 @@ def compare_plans(
             "",
             *_lifestyle_context_for_eval(lifestyle_notes),
             "## Plan A",
-            _safe_json_snippet(plan_a, max_chars=25_000),
+            _safe_json_snippet(plan_a, max_chars=_PLAN_MAX_CHARS),
             "",
             "## Plan B",
-            _safe_json_snippet(plan_b, max_chars=25_000),
+            _safe_json_snippet(plan_b, max_chars=_PLAN_MAX_CHARS),
             "",
             "## Context (rollups)",
             _safe_json_snippet(rollups or {}, max_chars=8_000),

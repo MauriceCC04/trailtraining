@@ -29,6 +29,7 @@ from typing import Any, Optional
 
 from trailtraining import sports as sport_data
 from trailtraining.util.errors import ConfigError
+from trailtraining.util.state import atomic_write_text
 
 log = logging.getLogger(__name__)
 
@@ -659,7 +660,7 @@ def save_goals(goals: list[Goal], profile: Optional[str] = None) -> Path:
     path = goals_path(profile)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"version": 1, "goals": [g.to_dict() for g in goals]}
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    atomic_write_text(path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     return path
 
 

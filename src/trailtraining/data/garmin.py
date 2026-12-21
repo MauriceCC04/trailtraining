@@ -32,8 +32,20 @@ def format_personal_data(input_path: str, output_path: str) -> None:
     if not isinstance(data, dict):
         data = {}
 
-    for key in ["email", "locale", "timeZone", "countryCode"]:
-        data.get("userInfo", {}).pop(key, None)
+    # This file is part of what's sent to the AI model: keep identifying details out.
+    user_info = data.get("userInfo")
+    for key in [
+        "email",
+        "locale",
+        "timeZone",
+        "countryCode",
+        "birthDate",
+        "displayName",
+        "fullName",
+        "userName",
+    ]:
+        if isinstance(user_info, dict):
+            user_info.pop(key, None)
 
     for key in [
         "userId",
@@ -43,7 +55,8 @@ def format_personal_data(input_path: str, output_path: str) -> None:
         "criticalSwimSpeed",
         "activityClass",
     ]:
-        data.get("biometricProfile", {}).pop(key, None)
+        if isinstance(data.get("biometricProfile"), dict):
+            data["biometricProfile"].pop(key, None)
 
     data.pop("timeZone", None)
     data.pop("locale", None)
@@ -68,9 +81,11 @@ def shorten_rhr(input_path: str, output_path: str) -> None:
 
     filtered = []
     for entry in data:
-        metrics = (
-            entry.get("allMetrics", {}).get("metricsMap", {}).get("WELLNESS_RESTING_HEART_RATE", [])
-        )
+        if not isinstance(entry, dict):
+            continue
+        metrics = ((entry.get("allMetrics") or {}).get("metricsMap") or {}).get(
+            "WELLNESS_RESTING_HEART_RATE"
+        ) or []
         if metrics:
             date_str = metrics[0].get("calendarDate")
             if date_str:

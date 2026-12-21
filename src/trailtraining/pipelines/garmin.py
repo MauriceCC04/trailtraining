@@ -10,6 +10,7 @@ import sys
 
 from trailtraining.data import garmin as garmin_processing
 from trailtraining.pipelines import download_garmin_data
+from trailtraining.util.errors import ConfigError, ExternalServiceError
 
 
 def main() -> None:
@@ -32,9 +33,10 @@ def main() -> None:
     )
 
     if not script:
-        raise FileNotFoundError(
-            "garmindb_cli not found. Install GarminDb and ensure the CLI is on your PATH, "
-            "or set GARMINGDB_CLI=/full/path/to/garmindb_cli."
+        raise ConfigError(
+            message="GarminDb isn't installed (needed to download from Garmin Connect).",
+            hint="Run `pip install garmindb` in the same environment, or set "
+            "GARMINGDB_CLI=/full/path/to/garmindb_cli.",
         )
 
     args = ["--all", "--download", "--import", "--analyze", "--latest"]
@@ -48,7 +50,24 @@ def main() -> None:
     env.setdefault("XDG_CONFIG_HOME", str(gdb_home / ".config"))
     env.setdefault("XDG_CACHE_HOME", str(gdb_home / ".cache"))
 
-    subprocess.run(cmd, check=True, env=env)
+    # When our own output is being captured (`today`), keep GarminDb's log out of it too.
+    quiet = sys.stdout is not sys.__stdout__
+    result = subprocess.run(
+        cmd,
+        check=False,
+        env=env,
+        capture_output=quiet,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if result.returncode != 0:
+        lines = ((result.stderr or "") + (result.stdout or "")).strip().splitlines()
+        raise ExternalServiceError(
+            message=f"The Garmin download failed (exit code {result.returncode}).",
+            hint=(lines[-1][:300] if lines else "See the GarminDb messages above.")
+            + " Check GARMIN_EMAIL and GARMIN_PASSWORD, and that you can sign in to Garmin Connect.",
+        )
 
     print("processing Garmin data...")
     garmin_processing.main()

@@ -132,7 +132,11 @@ def _compute_rollup(
         if not d or d < start_date or d > end_date:
             continue
 
-        if day_obj.get("sleep") is not None:
+        sleep = day_obj.get("sleep")
+        if isinstance(sleep, dict) and any(
+            isinstance(sleep.get(k), (int, float)) and sleep[k] > 0
+            for k in ("sleepTimeSeconds", "restingHeartRate", "avgOvernightHrv")
+        ):
             sleep_days_with_data += 1
 
         acts = day_obj.get("activities") or []

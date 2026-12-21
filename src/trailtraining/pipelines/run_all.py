@@ -1,6 +1,7 @@
 import logging
 import os
 import shutil
+from pathlib import Path
 from typing import Optional
 
 from trailtraining import config
@@ -25,6 +26,18 @@ def _clean_directory(directory: str) -> None:
             pass
 
 
+def _backup_and_clean(directory: Path, backup_root: Path) -> None:
+    """Empty a folder, keeping its last contents as one backup."""
+    if not directory.is_dir() or not any(directory.iterdir()):
+        return
+    backup = backup_root / directory.name
+    if backup.exists():
+        _clean_directory(str(backup))
+    shutil.copytree(directory, backup, dirs_exist_ok=True)
+    _clean_directory(str(directory))
+    print(f"Cleared {directory} (backup: {backup})")
+
+
 def _detect_provider(explicit: Optional[str] = None) -> str:
     return resolve_wellness_provider(explicit).provider
 
@@ -45,9 +58,9 @@ def main(
         clean_prompting = True
 
     if clean_processing:
-        _clean_directory(str(paths.processing_directory))
+        _backup_and_clean(paths.processing_directory, paths.base_dir / "backup")
     if clean_prompting:
-        _clean_directory(str(paths.prompting_directory))
+        _backup_and_clean(paths.prompting_directory, paths.base_dir / "backup")
 
     provider = _detect_provider(wellness_provider)
     log.info("Selected wellness provider: %s", provider)

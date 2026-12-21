@@ -46,8 +46,8 @@ def _sleep_int(day_obj: dict[str, Any], key: str) -> Optional[int]:
     if not isinstance(sleep, dict):
         return None
     v = sleep.get(key)
-    # Treat -1 as missing (per prompts)
-    if isinstance(v, (int, float)) and int(v) != -1:
+    # -1 (and 0) mean the watch had no reading
+    if isinstance(v, (int, float)) and v > 0:
         return int(v)
     return None
 

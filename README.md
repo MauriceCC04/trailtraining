@@ -213,6 +213,7 @@ trailtraining profiles                     # who's set up, and which one is acti
 trailtraining use bob                      # switch the default
 trailtraining today --all                  # everyone's day (also: status --all, report --all)
 trailtraining schedule install --all       # one morning job for everyone
+trailtraining schedule remove --all        # stop it
 trailtraining config set OPENROUTER_API_KEY sk-... --shared   # one key for everyone
 ```
 

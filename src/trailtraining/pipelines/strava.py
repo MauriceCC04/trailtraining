@@ -166,10 +166,20 @@ def _interactive_authorize(
     return token
 
 
+# Set while `today` runs: it may be a scheduled run with nobody there to sign in.
+NO_SIGN_IN_ENV = "TRAILTRAINING_NO_INTERACTIVE_SIGN_IN"
+
+
 def _get_or_auth_token(cfg: StravaOAuthConfig) -> dict[str, Any]:
     token = get_valid_token(cfg)
     if token:
         return token
+    if os.getenv(NO_SIGN_IN_ENV):
+        profile = os.getenv("TRAILTRAINING_PROFILE", "default")
+        prefix = "trailtraining" if profile == "default" else f"trailtraining --profile {profile}"
+        raise ConfigError(
+            message=f"Strava needs you to sign in again: run `{prefix} auth-strava --force`"
+        )
     return _interactive_authorize(cfg)
 
 
@@ -297,6 +307,29 @@ def _merge_by_id(
     return sorted(merged.values(), key=key_fn, reverse=True)
 
 
+def _drop_deleted(
+    existing: list[dict[str, Any]], fetched: list[dict[str, Any]], *, after_unix: int
+) -> list[dict[str, Any]]:
+    """Forget saved activities from the re-fetched period that Strava no longer returns.
+
+    Without this, a deleted duplicate keeps counting forever. An empty reply changes
+    nothing, in case Strava had a hiccup.
+    """
+    if not fetched:
+        return existing
+    ids = {str(a.get("id")) for a in fetched}
+
+    def gone(a: dict[str, Any]) -> bool:
+        started = _parse_strava_datetime(a.get("start_date"))
+        return (
+            started is not None
+            and started.timestamp() > after_unix + 1
+            and str(a.get("id")) not in ids
+        )
+
+    return [a for a in existing if not gone(a)]
+
+
 def main() -> None:
     print("Fetching Strava data...")
     runtime = config.current()
@@ -326,6 +359,12 @@ def main() -> None:
             "⚠️  Strava fetch hit TRAILTRAINING_STRAVA_MAX_PAGES limit. "
             "Set TRAILTRAINING_STRAVA_MAX_PAGES=0 (unlimited) or increase it to avoid truncation."
         )
+
+    if not page_info.get("hit_max_pages"):
+        kept = _drop_deleted(existing, raw_new, after_unix=after_unix)
+        if len(kept) < len(existing):
+            print(f"Removed {len(existing) - len(kept)} activities deleted on Strava.")
+        existing = kept
 
     slim_new = [_slim_activity(a) for a in raw_new]
     merged = _merge_by_id(existing, slim_new)

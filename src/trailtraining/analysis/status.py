@@ -417,6 +417,15 @@ def build_status_report(
         "weeks": week_rows,
         "pattern": pattern,
         "flags": flags,
-        "adherence": build_adherence(plan, combined),
+        # Today's session isn't missed until the day is over.
+        "adherence": build_adherence(
+            plan,
+            combined,
+            through=(
+                as_of - timedelta(days=1)
+                if as_of == calendar.today and not _acts(days.get(as_of))
+                else as_of
+            ),
+        ),
         "race": build_race_readiness(goal, combined, today=calendar.today),
     }
