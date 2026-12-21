@@ -9,8 +9,8 @@ hard and easy ones, and the cap is based on hard weeks:
 
 Three weeks is one typical block: enough to smooth a single odd week, short enough to
 follow current fitness. The 15% limit stops an old peak from setting today's cap.
-Consecutive easy weeks lower the cap step by step, and a long break falls back to the
-last-7-days rule.
+Consecutive easy weeks lower the cap step by step. After a longer break it's 40% of the
+reference, or the last-7-days rule if that is higher.
 """
 
 from __future__ import annotations
@@ -33,6 +33,8 @@ OUTLIER_LIMIT = 1.25  # one huge week counts at most this x the median hard week
 MAX_OVER_RECENT = 1.15
 # Share of the reference allowed after N easy weeks in a row (0 = coming from a hard week).
 EASY_WEEK_FACTORS = {0: 1.0, 1: 1.0, 2: 0.9, 3: 0.75, 4: 0.6}
+LONG_BREAK_FACTOR = 0.4  # 5+ easy (or empty) weeks in a row
+DEFAULT_CYCLE = (3, 1)  # for week-by-week targets when no cycle shows in the history
 INJURY_LEVEL = 3
 CYCLE_ENV = "TRAILTRAINING_TRAINING_CYCLE"
 
@@ -147,7 +149,10 @@ def build_load_pattern(
     easy = [w for w in recent if 0 < w["hours"] < threshold]
 
     setting = (os.getenv(CYCLE_ENV) or "").strip()
-    cycle = parse_cycle(setting) if setting else _detect_cycle(flags)
+    no_cycle = setting.lower() in {"none", "off", "no"}
+    # A setting that can't be read ("3 to 1") falls back to detection.
+    from_setting = parse_cycle(setting)
+    cycle = None if no_cycle else from_setting or _detect_cycle(flags)
     last = hard[-n:]
     return {
         "hard_week_hours": round(reference, 2),
@@ -163,7 +168,8 @@ def build_load_pattern(
         "easy_weeks_in_a_row": easy_in_a_row,
         "hard_weeks_in_a_row": hard_in_a_row,
         "cycle": f"{cycle[0]}:{cycle[1]}" if cycle else None,
-        "cycle_source": ("setting" if setting else "detected") if cycle else None,
+        "cycle_source": ("setting" if from_setting else "detected") if cycle else None,
+        "cycle_off": no_cycle,
         "recent_injury": _recent_injury(combined),
         "weeks": [
             {
@@ -206,8 +212,8 @@ def allowed_week_hours(
 
     easy = int(pattern.get("easy_weeks_in_a_row") or 0)
     factor = EASY_WEEK_FACTORS.get(easy)
-    if factor is None:  # a long break: rebuild from what was done recently
-        return simple, simple_text
+    if factor is None:
+        factor = LONG_BREAK_FACTOR
     if easy == 0:
         factor *= ramp
     hard = float(pattern["hard_week_hours"])
@@ -234,14 +240,16 @@ def week_targets(
     cycle = parse_cycle(pattern.get("cycle"))
     easy_run = int(pattern.get("easy_weeks_in_a_row") or 0)
     hard_run = int(pattern.get("hard_weeks_in_a_row") or 0)
-    easy_hours = float(pattern.get("easy_week_hours") or 0.5 * hard)
+    if cycle is None and not pattern.get("cycle_off"):
+        cycle, hard_run = DEFAULT_CYCLE, 0  # still needs a recovery week in longer plans
     ceiling = min(hard * 1.05, budget_hours) if budget_hours else hard * 1.05
+    easy_hours = min(float(pattern.get("easy_week_hours") or 0.5 * hard), 0.7 * ceiling)
     out: list[dict[str, Any]] = []
     prev_hard: Optional[float] = None
     for i in range(weeks):
         is_easy = cycle is not None and hard_run >= cycle[0]
         if is_easy:
-            hours = easy_hours
+            hours = min(easy_hours, 0.6 * prev_hard) if prev_hard else easy_hours
             easy_run += 1
             if easy_run >= (cycle[1] if cycle else 1):
                 hard_run = 0
@@ -279,7 +287,7 @@ def pattern_prompt_lines(
     budget_hours: Optional[float] = None,
 ) -> list[str]:
     p = extract_load_pattern(rollups)
-    if p is None or int(p.get("easy_weeks_in_a_row") or 0) not in EASY_WEEK_FACTORS:
+    if p is None:
         return []
     lines = [
         "## Training pattern (computed from finished weeks; authoritative for volume)",
@@ -292,8 +300,12 @@ def pattern_prompt_lines(
     if p.get("cycle"):
         lines.append(f"Cycle: {p['cycle']} (hard:easy weeks, {p.get('cycle_source')}).")
     easy = int(p.get("easy_weeks_in_a_row") or 0)
+    long_break = easy not in EASY_WEEK_FACTORS
     lines.append(
-        f"Just before this plan: {easy} easy week(s). An easy week is recovery, not the "
+        f"Just before this plan: a longer break ({easy} easy or empty weeks). Rebuild gradually "
+        "from the week 1 target; the typical hard week is history, not current fitness."
+        if long_break
+        else f"Just before this plan: {easy} easy week(s). An easy week is recovery, not the "
         "athlete's level: don't anchor the plan to it."
         if easy
         else f"Just before this plan: {p.get('hard_weeks_in_a_row')} hard week(s) in a row."
@@ -315,8 +327,9 @@ def pattern_prompt_lines(
         "phase calls for a taper; if you go more than 15% lower, say why in the rationale. They "
         "already allow for the easy weeks just before, so those (or a low last 7 days) aren't a "
         "reason to go lower.",
-        "Scale the long session and its climbing from the longest recent session above, not "
-        "from the last 7 days alone. Respect the athlete's schedule constraints for where "
+        ("Build the long session up gradually again. " if long_break else "")
+        + "Scale the long session and its climbing from the weekly targets above, not from the "
+        "last 7 days alone. Respect the athlete's schedule constraints for where "
         "climbing can go.",
         "",
     ]

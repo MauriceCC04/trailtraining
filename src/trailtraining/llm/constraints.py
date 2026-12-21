@@ -147,6 +147,10 @@ def _pct_increase(new: float, old: Optional[float]) -> Optional[float]:
     return (new - old) / old * 100.0
 
 
+def _change_text(inc: Optional[float]) -> str:
+    return f"{inc:+.0f}% vs last 7 days" if inc is not None else "no training in the last 7 days"
+
+
 def _exceeds(hours: float, allowed: float) -> bool:
     return hours > allowed + 0.01  # tolerate minute rounding
 
@@ -711,14 +715,14 @@ def validate_training_plan(
             pattern=extract_load_pattern(rollups),
             ramp_pct=cfg.max_ramp_pct,
         )
-        if inc is not None and allowed is not None and _exceeds(float(ramp_basis_hours), allowed):
+        if allowed is not None and _exceeds(float(ramp_basis_hours), allowed):
             violations.append(
                 _v(
                     "MAX_RAMP_PCT",
                     "high",
                     "safety",
-                    f"Planned first-7-day moving time ramps {inc:.1f}% vs last 7 days "
-                    f"and is above the {allowed:.1f} h cap ({basis}).",
+                    f"Planned first-7-day moving time ({float(ramp_basis_hours):.1f} h, "
+                    f"{_change_text(inc)}) is above the {allowed:.1f} h cap ({basis}).",
                     details={
                         "ramp_basis_hours": ramp_basis_hours,
                         "declared_planned_hours": declared_planned_hours,
@@ -925,8 +929,7 @@ def evaluate_training_plan_quality(
             # The cap the plan was written under.
             allowed, basis = effective.allowed_week1_hours, effective.allowed_basis
         if (
-            inc is not None
-            and allowed is not None
+            allowed is not None
             and _exceeds(float(ramp_basis_hours), allowed)
             and effective_max_ramp_pct < cfg.max_ramp_pct
         ):
@@ -937,8 +940,8 @@ def evaluate_training_plan_quality(
                     "FORECAST_RAMP_TOO_AGGRESSIVE",
                     sev,
                     "safety",
-                    f"Planned first-7-day moving time ramps {inc:.1f}% vs last 7 days, "
-                    f"but the limit is {allowed:.1f} h ({basis}) because {reason_text}.",
+                    f"Planned first-7-day moving time is {float(ramp_basis_hours):.1f} h "
+                    f"({_change_text(inc)}), but the limit is {allowed:.1f} h ({basis}) because {reason_text}.",
                     details={
                         "ramp_basis_hours": ramp_basis_hours,
                         "last7_hours": last7_hours,

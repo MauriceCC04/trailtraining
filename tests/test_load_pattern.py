@@ -94,10 +94,10 @@ def test_cap_steps_down_with_easy_weeks(easy: int, factor: float) -> None:
 
 def test_long_break_fatigue_and_injury_stay_cautious() -> None:
     pattern = {"hard_week_hours": 10.0, "easy_weeks_in_a_row": 5}
-    assert allowed_week_hours(last7_hours=2.0, pattern=pattern, ramp_pct=10)[0] == pytest.approx(
-        2.2
-    )
-    assert pattern_prompt_lines({"load_pattern": pattern}, allowed_hours=2.2, plan_days=7) == []
+    after_break = [
+        allowed_week_hours(last7_hours=h, pattern=pattern, ramp_pct=10)[0] for h in (2.0, 5.0)
+    ]
+    assert after_break == pytest.approx([4.0, 5.5])
     pattern["easy_weeks_in_a_row"] = 1
     strict, _ = allowed_week_hours(last7_hours=4.0, pattern=pattern, ramp_pct=10, restrict=True)
     assert strict == pytest.approx(4.4)
@@ -380,3 +380,61 @@ def test_reports_are_markdown_and_keep_the_saved_plan(prompt: str, tmp_path) -> 
     training = text("training-plan")
     assert "plan.days" in training and "MAX_RAMP_PCT" in training
     assert "Never output JSON" not in training and "Current training plan (fixed" not in training
+
+
+def test_weeks_off_still_have_a_cap() -> None:
+    pattern = _pattern([8, 8, 8, 8, 8, 8, 0, 0, 0, 0, 0, 0])
+    rollups: dict[str, Any] = {
+        "windows": {"7": {"activities": {"total_moving_time_hours": 0.0}}},
+        "load_pattern": pattern,
+    }
+    ctx = derive_effective_constraints(
+        det_forecast=None, rollups=rollups, cfg=constraint_config_from_env()
+    )
+    assert ctx.allowed_week1_hours == pytest.approx(3.2)
+    lines = "\n".join(pattern_prompt_lines(rollups, allowed_hours=3.2, plan_days=28))
+    assert "longer break" in lines and "Week 1 (hard): about 3.2 h" in lines
+    targets = week_targets(pattern, allowed_hours=3.2, weeks=4)
+    assert targets[3]["type"] == "easy" and targets[3]["hours"] < targets[0]["hours"]
+    day = {"date": "2026-12-22", "session_type": "easy", "duration_minutes": 400}
+    plan = {"meta": {}, "plan": {"days": [day], "weekly_totals": {}}}
+    found = validate_training_plan(plan, rollups, constraint_config_from_env())
+    assert any(
+        v["code"] == "MAX_RAMP_PCT" and "no training in the last 7 days" in v["message"]
+        for v in found
+    )
+
+
+def test_longer_plans_get_a_recovery_week_without_a_detected_cycle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steady = _pattern([5] * 12)
+    assert steady["cycle"] is None
+    targets = week_targets(steady, allowed_hours=5.5, weeks=4)
+    assert [w["type"] for w in targets] == ["hard", "hard", "hard", "easy"]
+    assert week_targets(steady, allowed_hours=5.5, weeks=1)[0]["type"] == "hard"
+    small = week_targets(_pattern(ATHLETE), allowed_hours=8, weeks=4, budget_hours=3)
+    assert max(w["hours"] for w in small) <= 3
+    monkeypatch.setenv("TRAILTRAINING_TRAINING_CYCLE", "none")
+    off = _pattern(ATHLETE)
+    assert {w["type"] for w in week_targets(off, allowed_hours=8, weeks=5)} == {"hard"}
+    monkeypatch.setenv("TRAILTRAINING_TRAINING_CYCLE", "three to one")
+    assert _pattern(ATHLETE)["cycle_source"] == "detected"
+
+
+def test_finished_week_with_rest_at_the_end_is_not_so_far() -> None:
+    from trailtraining.analysis.status import build_status_report
+
+    history = [d for d in _history([6.0] * 9) if d["date"] < "2026-12-19"]
+    report = build_status_report(history, today=MONDAY)
+    assert "in_progress" not in report["weeks"][-1]
+
+
+def test_revision_keeps_the_weekly_targets() -> None:
+    from trailtraining.llm.revise import _build_revise_prompt
+
+    plan = {"meta": {"plan_days": 28}, "effective_constraints": {"allowed_week1_hours": 7.65}}
+    kw: dict[str, Any] = {"style": "trail", "primary_goal": "21k trail", "lifestyle_notes": ""}
+    text = _build_revise_prompt(plan, {}, rollups={"load_pattern": _pattern(ATHLETE)}, **kw)
+    assert "Week 4 (easy)" in text and "Week 1 (hard): about 7.7 h" in text
+    assert "## Training pattern" not in _build_revise_prompt(plan, {}, **kw)

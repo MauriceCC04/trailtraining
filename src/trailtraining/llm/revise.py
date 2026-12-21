@@ -144,6 +144,7 @@ def _build_revise_prompt(
     style: str,
     primary_goal: str,
     lifestyle_notes: str,
+    rollups: Optional[dict[str, Any]] = None,
 ) -> str:
     plan_days: int = int((plan_obj.get("meta") or {}).get("plan_days") or 7)
 
@@ -152,6 +153,16 @@ def _build_revise_prompt(
     from trailtraining.llm.presets import sport_notes
 
     brief = goal_brief_lines(goals_for(primary_goal), plan_days=plan_days)
+    from trailtraining.metrics.load_pattern import pattern_prompt_lines
+
+    effective = _extract_effective_constraints(plan_obj)
+    main_goal = goals_for(primary_goal).main()
+    pattern = pattern_prompt_lines(
+        rollups,
+        allowed_hours=effective.allowed_week1_hours if effective else None,
+        plan_days=plan_days,
+        budget_hours=main_goal.weekly_hours if main_goal else None,
+    )
     multiweek_note: list[str] = []
     if plan_days > 7:
         multiweek_note = [
@@ -177,6 +188,7 @@ def _build_revise_prompt(
             f"Plan duration: {plan_days} days",
             "",
             *brief,
+            *pattern,
             sport_notes(style),
             _WORKOUT_QUALITY,
             "",
@@ -378,6 +390,7 @@ def run_revise_plan(
         style=style,
         primary_goal=primary_goal,
         lifestyle_notes=lifestyle_notes,
+        rollups=_load_rollups_near(plan_p, rollups_path),
     )
 
     kwargs: dict[str, Any] = {

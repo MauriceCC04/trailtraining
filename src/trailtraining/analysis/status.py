@@ -213,7 +213,9 @@ def build_status_report(
     if week_rows:
         week_rows[0]["ramp_pct"] = None
     # A week that isn't over can't be compared with full ones.
-    in_progress = bool(week_rows) and as_of.weekday() < 6
+    in_progress = (
+        bool(week_rows) and as_of.weekday() < 6 and _monday(calendar.today) == _monday(as_of)
+    )
     if in_progress:
         week_rows[-1]["ramp_pct"] = None
         week_rows[-1]["in_progress"] = True
