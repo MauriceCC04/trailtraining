@@ -153,10 +153,16 @@ def cmd_plan_to_ics(args: argparse.Namespace) -> None:
     from trailtraining.ics_export import export_plan_to_ics
 
     def _inner() -> None:
+        from trailtraining.home import reports_dir
+
         prompting_dir = getattr(args, "input", None) or config.prompting_directory()
+        output = getattr(args, "output", None)
+        if not output:
+            reports_dir().mkdir(parents=True, exist_ok=True)
+            output = str(reports_dir() / "training-plan.ics")
         plan_path, ics_path = export_plan_to_ics(
             prompting_dir,
-            output_path=getattr(args, "output", None),
+            output_path=output,
             start_hour=getattr(args, "start_hour", 7),
             timezone_id=getattr(args, "timezone_id", None),
             include_fueling=not getattr(args, "no_fuel", False),

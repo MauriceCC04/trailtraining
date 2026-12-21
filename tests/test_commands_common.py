@@ -87,20 +87,36 @@ def test_env_truthy_and_load_env_file(monkeypatch, tmp_path):
 
 
 def test_apply_profile_sets_profile_and_default_base_dir(monkeypatch, tmp_path):
-    loaded = {}
+    loaded: list[Path] = []
 
-    def fake_load_env_file(path: Path) -> None:
-        loaded["path"] = path
-
-    monkeypatch.setattr(common, "_load_env_file", fake_load_env_file)
+    monkeypatch.setattr(common, "_load_env_file", lambda path: loaded.append(path))
     monkeypatch.setattr(common.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setenv("TRAILTRAINING_HOME", str(tmp_path / "TrailTraining"))
     monkeypatch.delenv("TRAILTRAINING_BASE_DIR", raising=False)
 
     profile = common.apply_profile("  athlete  ")
 
+    root = tmp_path / "TrailTraining"
     assert profile == "athlete"
     assert common.os.environ["TRAILTRAINING_PROFILE"] == "athlete"
-    assert loaded["path"] == tmp_path / ".trailtraining" / "profiles" / "athlete.env"
+    assert loaded == [root / "athlete" / "settings.env", root / "settings.env"]
+    assert common.os.environ["TRAILTRAINING_BASE_DIR"] == str(root / "athlete" / ".data")
+
+
+def test_apply_profile_keeps_old_layout_until_migrated(monkeypatch, tmp_path):
+    loaded: list[Path] = []
+    legacy = tmp_path / ".trailtraining" / "profiles" / "athlete.env"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("X=1\n")
+
+    monkeypatch.setattr(common, "_load_env_file", lambda path: loaded.append(path))
+    monkeypatch.setattr(common.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setenv("TRAILTRAINING_HOME", str(tmp_path / "TrailTraining"))
+    monkeypatch.delenv("TRAILTRAINING_BASE_DIR", raising=False)
+
+    common.apply_profile("athlete")
+
+    assert loaded[0] == legacy
     assert common.os.environ["TRAILTRAINING_BASE_DIR"] == str(
         tmp_path / "trailtraining-data" / "athlete"
     )

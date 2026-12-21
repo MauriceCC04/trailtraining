@@ -61,6 +61,11 @@ def build_and_save_status(prompting_dir: Path, *, weeks: int = 12) -> dict[str, 
 
 
 def cmd_status(args: argparse.Namespace) -> None:
+    if getattr(args, "all", False):
+        from trailtraining.commands.tools_commands import run_for_all_profiles
+
+        _run(lambda: run_for_all_profiles(["status", "--weeks", str(args.weeks)]))
+        return
     from trailtraining.analysis.render import render_status_text
 
     def _inner() -> None:
@@ -70,8 +75,11 @@ def cmd_status(args: argparse.Namespace) -> None:
         if getattr(args, "json", False):
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return
-        print(render_status_text(report, weeks=weeks))
-        print(f"\n[Saved] {prompting_dir / 'status_report.json'}")
+        from trailtraining.home import publish_report
+
+        text = render_status_text(report, weeks=weeks)
+        print(text)
+        print(f"\n[Report] {publish_report('status.txt', text=text + chr(10))}")
         if getattr(args, "explain", False):
             _explain_with_coach(args)
 
@@ -107,9 +115,58 @@ def _explain_with_coach(args: argparse.Namespace) -> None:
 # --- fuel ---------------------------------------------------------------------
 
 
+def _render_fuel(targets: dict[str, Any], show_days: int) -> str:
+    from trailtraining.nutrition.targets import fueling_details
+
+    weight = targets.get("weight_kg")
+    lines = [
+        "Fueling targets"
+        + (
+            f" (weight {weight:g} kg from {targets['weight_source']})"
+            if weight
+            else " (no weight: set TRAILTRAINING_WEIGHT_KG for grams)"
+        )
+    ]
+    if targets.get("diet_notes"):
+        lines.append(f"Diet notes: {targets['diet_notes']}")
+    days = targets.get("days") or []
+    if not days:
+        lines.append(
+            f"\nNo upcoming plan days. Run `{_profile_cmd()} coach --prompt training-plan` "
+            "for day-by-day targets."
+        )
+    for day in days[:show_days]:
+        title = (
+            "Rest day"
+            if day["band"] == "rest"
+            else f"{day['session_type']} {day['duration_minutes']} min"
+        )
+        lines.append(f"\n{day['date']} - {title}")
+        lines.extend(f"  {line}" for line in fueling_details(day))
+
+    race = targets.get("race_fueling")
+    if race:
+        lines.append(f"\nRace {race['race_date']}")
+        hours = race.get("expected_hours")
+        if hours:
+            lines.append(f"  Expected time: ~{hours:g} h ({race['expected_hours_source']})")
+        if race.get("during_carbs_g_per_h"):
+            lo, hi = race["during_carbs_g_per_h"]
+            total = race.get("total_carbs_g")
+            lines.append(
+                f"  During: {lo}-{hi} g carbs/h"
+                + (f" (~{total[0]}-{total[1]} g in total)" if total else "")
+            )
+        lines.append(f"  Before: {race['carb_loading']}")
+        lines.append(f"  For a full race plan: `{_profile_cmd()} coach --prompt race-fueling`")
+    lines.append("\n" + " ".join(targets.get("safety") or []))
+    return "\n".join(lines) + "\n"
+
+
 def cmd_fuel(args: argparse.Namespace) -> None:
     from trailtraining.analysis.adherence import load_latest_plan
-    from trailtraining.nutrition.targets import build_nutrition_targets, fueling_details
+    from trailtraining.home import publish_report
+    from trailtraining.nutrition.targets import build_nutrition_targets
     from trailtraining.util.state import save_json
 
     def _inner() -> None:
@@ -120,51 +177,9 @@ def cmd_fuel(args: argparse.Namespace) -> None:
         if getattr(args, "json", False):
             print(json.dumps(targets, indent=2, ensure_ascii=False))
             return
-
-        weight = targets.get("weight_kg")
-        print(
-            "Fueling targets"
-            + (
-                f" (weight {weight:g} kg from {targets['weight_source']})"
-                if weight
-                else " (no weight: set TRAILTRAINING_WEIGHT_KG for grams)"
-            )
-        )
-        if targets.get("diet_notes"):
-            print(f"Diet notes: {targets['diet_notes']}")
-        days = targets.get("days") or []
-        if not days:
-            print(
-                f"\nNo upcoming plan days. Run `{_profile_cmd()} coach --prompt training-plan` "
-                "for day-by-day targets."
-            )
-        for day in days[: int(getattr(args, "days", 7) or 7)]:
-            title = (
-                "Rest day"
-                if day["band"] == "rest"
-                else f"{day['session_type']} {day['duration_minutes']} min"
-            )
-            print(f"\n{day['date']} - {title}")
-            for line in fueling_details(day):
-                print(f"  {line}")
-
-        race = targets.get("race_fueling")
-        if race:
-            print(f"\nRace {race['race_date']}")
-            hours = race.get("expected_hours")
-            if hours:
-                print(f"  Expected time: ~{hours:g} h ({race['expected_hours_source']})")
-            if race.get("during_carbs_g_per_h"):
-                lo, hi = race["during_carbs_g_per_h"]
-                total = race.get("total_carbs_g")
-                print(
-                    f"  During: {lo}-{hi} g carbs/h"
-                    + (f" (~{total[0]}-{total[1]} g in total)" if total else "")
-                )
-            print(f"  Before: {race['carb_loading']}")
-            print(f"  For a full race plan: `{_profile_cmd()} coach --prompt race-fueling`")
-        print("\n" + " ".join(targets.get("safety") or []))
-        print(f"\n[Saved] {prompting_dir / 'nutrition_targets.json'}")
+        text = _render_fuel(targets, int(getattr(args, "days", 7) or 7))
+        print(text, end="")
+        print(f"\n[Report] {publish_report('fueling.txt', text=text)}")
         print(f"Meal plan with grocery list: `{_profile_cmd()} coach --prompt meal-plan`")
 
     _run(_inner)
@@ -346,6 +361,16 @@ def _notify(title: str, message: str) -> None:
 
 
 def cmd_today(args: argparse.Namespace) -> None:
+    if getattr(args, "all", False):
+        from trailtraining.commands.tools_commands import run_for_all_profiles
+
+        flags = [
+            f"--{name.replace('_', '-')}"
+            for name in ("no_fetch", "quiet", "notify", "verbose")
+            if getattr(args, name, False)
+        ]
+        _run(lambda: run_for_all_profiles(["today", *flags]))
+        return
     from trailtraining.util.state import save_json
 
     def _inner() -> None:
@@ -358,7 +383,9 @@ def cmd_today(args: argparse.Namespace) -> None:
         text, summary = build_today_brief(prompting_dir)
         if warning:
             text = f"⚠️  {warning}\n" + text
-        (prompting_dir / "today.txt").write_text(text + "\n", encoding="utf-8")
+        from trailtraining.home import publish_report
+
+        publish_report("today.txt", text=text + "\n")
         save_json(prompting_dir / "today.json", summary, compact=False)
         if not getattr(args, "quiet", False):
             print(text)

@@ -18,9 +18,11 @@ def _preload_profile(argv: list[str] | None) -> None:
     is built, so the profile has to be applied first for its values to count.
     """
     pre = argparse.ArgumentParser(add_help=False)
-    pre.add_argument("--profile", default=os.getenv("TRAILTRAINING_PROFILE", "default"))
+    pre.add_argument("--profile", default=None)
     known, _rest = pre.parse_known_args(argv)
-    apply_profile(known.profile)
+    from trailtraining.home import default_profile
+
+    apply_profile(known.profile or default_profile())
 
 
 def main(argv: list[str] | None = None) -> None:

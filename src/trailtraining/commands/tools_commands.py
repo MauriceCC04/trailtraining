@@ -23,6 +23,9 @@ def _profile() -> str:
 
 
 def cmd_report(args: argparse.Namespace) -> None:
+    if getattr(args, "all", False):
+        _run(lambda: run_for_all_profiles(["report", *(["--no-open"] if args.no_open else [])]))
+        return
     from trailtraining.analysis.adherence import load_latest_plan
     from trailtraining.forecast.forecast import run_forecasts
     from trailtraining.nutrition.targets import build_nutrition_targets
@@ -44,11 +47,14 @@ def cmd_report(args: argparse.Namespace) -> None:
             plan=plan,
             title=f"TrailTraining report ({_profile()})",
         )
+        from trailtraining.home import reports_dir
+
         out = (
             Path(args.output).expanduser()
             if getattr(args, "output", None)
-            else prompting_dir / "report.html"
+            else reports_dir() / "report.html"
         )
+        out.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(out, page)
         print(f"[Saved] {out}")
         if not getattr(args, "no_open", False):
@@ -94,7 +100,11 @@ def cmd_config(args: argparse.Namespace) -> None:
             return
         if action == "set":
             path = settings.set_value(
-                profile, args.key, args.value, allow_unknown=getattr(args, "force", False)
+                profile,
+                args.key,
+                args.value,
+                allow_unknown=getattr(args, "force", False),
+                shared=getattr(args, "shared", False),
             )
             shown = (
                 settings.mask(args.value)
@@ -105,9 +115,11 @@ def cmd_config(args: argparse.Namespace) -> None:
             print(f"Set {args.key.upper()}={shown} in {path}")
             return
         if action == "unset":
-            removed = settings.unset_value(profile, args.key)
+            shared = getattr(args, "shared", False)
+            removed = settings.unset_value(profile, args.key, shared=shared)
+            where = settings.shared_path() if shared else settings.profile_path(profile)
             print(
-                f"Removed {args.key.upper()} from {settings.profile_path(profile)}"
+                f"Removed {args.key.upper()} from {where}"
                 if removed
                 else f"{args.key.upper()} was not set in the profile file."
             )
@@ -118,6 +130,8 @@ def cmd_config(args: argparse.Namespace) -> None:
             print(json.dumps(rows, indent=2))
             return
         print(f"Profile '{profile}': {settings.profile_path(profile)}")
+        if settings.shared_path().exists():
+            print(f"Shared settings: {settings.shared_path()}")
         group = None
         for row in rows:
             if row["group"] != group:
@@ -125,7 +139,7 @@ def cmd_config(args: argparse.Namespace) -> None:
                 print(f"\n{group}")
             value = row["value"] or "-"
             print(f"  {row['key']:<32} {value:<34} ({row['source']})")
-        print("\nChange a value: trailtraining config set KEY VALUE")
+        print("\nChange a value: trailtraining config set KEY VALUE  (--shared for every profile)")
 
     _run(_inner)
 
@@ -151,9 +165,16 @@ def cmd_schedule(args: argparse.Namespace) -> None:
         profile = _profile()
         action = getattr(args, "schedule_action", None) or "status"
         if action == "install":
-            print(install_schedule(profile, args.time, log_dir=Path(config.base_dir()) / "logs"))
             print(
-                "Each run updates your data and saves the brief to today.txt "
+                install_schedule(
+                    profile,
+                    args.time,
+                    log_dir=Path(config.base_dir()) / "logs",
+                    all_profiles=getattr(args, "all", False),
+                )
+            )
+            print(
+                "Each run updates your data and saves the brief to Reports/today.txt "
                 "(with a desktop notification)."
             )
         elif action == "remove":
@@ -164,5 +185,121 @@ def cmd_schedule(args: argparse.Namespace) -> None:
                 status
                 or "No daily sync scheduled. Add one: trailtraining schedule install --time 06:30"
             )
+
+    _run(_inner)
+
+
+# --- profiles / use / open / migrate / --all ------------------------------------
+
+
+def run_for_all_profiles(command: list[str]) -> None:
+    """Run a command once per profile, each in its own process (settings stay separate)."""
+    import subprocess
+
+    from trailtraining import home
+
+    profiles = home.list_profiles()
+    if not profiles:
+        print("No profiles yet. Create one with `trailtraining --profile <name> init`.")
+        return
+    failures = 0
+    for i, info in enumerate(profiles):
+        if i:
+            print()
+        print(f"===== {info.name} =====", flush=True)
+        result = subprocess.run(
+            [sys.executable, "-m", "trailtraining.cli", "--profile", info.name, *command],
+            check=False,
+        )
+        failures += result.returncode != 0
+    if failures:
+        raise SystemExit(1)
+
+
+def cmd_profiles(args: argparse.Namespace) -> None:
+    from trailtraining import home
+
+    def _inner() -> None:
+        profiles = home.list_profiles()
+        active = home.read_active_profile()
+        if not profiles:
+            print("No profiles yet. Create one with `trailtraining --profile <name> init`.")
+            return
+        print(f"Profiles in {home.home_root()}:")
+        for p in profiles:
+            marker = "*" if p.name == active else " "
+            note = "" if p.layout == "new" else "  (old layout: run `trailtraining migrate`)"
+            print(
+                f" {marker} {p.name:<16} {p.settings.parent if p.layout == 'new' else p.settings}{note}"
+            )
+        if active:
+            print("\n* = active (`trailtraining use <name>` to switch)")
+        elif len(profiles) > 1:
+            print("\nPick the one commands use by default: trailtraining use <name>")
+
+    _run(_inner)
+
+
+def cmd_use(args: argparse.Namespace) -> None:
+    from trailtraining import home
+
+    def _inner() -> None:
+        home.set_active_profile(args.name)
+        print(f"Commands now use '{args.name}' unless you pass --profile.")
+
+    _run(_inner)
+
+
+def cmd_open(args: argparse.Namespace) -> None:
+    import shutil
+    import subprocess
+
+    from trailtraining import config, home
+
+    def _inner() -> None:
+        what = getattr(args, "what", "reports") or "reports"
+        profile = _profile()
+        target = {
+            "reports": home.reports_dir(profile),
+            "data": Path(config.base_dir()),
+            "settings": home.settings_file(profile).parent,
+            "home": home.home_root(),
+        }[what]
+        target.mkdir(parents=True, exist_ok=True)
+        opener = (
+            "open" if sys.platform == "darwin" else "xdg-open" if shutil.which("xdg-open") else None
+        )
+        if opener:
+            subprocess.run([opener, str(target)], check=False)
+        print(target)
+
+    _run(_inner)
+
+
+def cmd_migrate(args: argparse.Namespace) -> None:
+    from trailtraining import home, migrate
+
+    def _inner() -> None:
+        names = [args.only] if getattr(args, "only", None) else None
+        plan = migrate.build_plan(names)
+        print(migrate.describe(plan))
+        if not plan.actionable or getattr(args, "dry_run", False):
+            if plan.actionable:
+                print("\nDry run: nothing was changed. Run `trailtraining migrate` to do it.")
+            return
+        if not getattr(args, "yes", False):
+            if not sys.stdin.isatty():
+                print("\nAdd --yes to run without a prompt.")
+                raise SystemExit(1)
+            answer = input("\nMove these now? [y/N] ").strip().lower()
+            if answer not in {"y", "yes"}:
+                print("Nothing changed.")
+                return
+        for line in migrate.apply(plan):
+            print(f"✅ {line}")
+        print(f"\nDone. Everything now lives in {home.home_root()}.")
+        if len(plan.actionable) > 1 and not home.read_active_profile():
+            print("Pick who commands use by default: trailtraining use <name>")
+        print("Check with: trailtraining doctor")
 
     _run(_inner)

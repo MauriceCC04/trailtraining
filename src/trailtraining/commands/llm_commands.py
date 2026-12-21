@@ -289,8 +289,21 @@ def cmd_coach(args: argparse.Namespace) -> None:
                 txt_p = p.parent / f"{p.stem}.txt"
                 if txt_p.exists():
                     print(f"[Saved] {txt_p}")
+                _publish_plan(p.parent)
+            else:
+                from trailtraining.home import publish_report
+
+                print(f"[Report] {publish_report(f'{args.prompt}.md', source=Path(out_path))}")
 
     _run(_inner)
+
+
+def _publish_plan(prompting_dir: Path) -> None:
+    from trailtraining.home import publish_latest_plan
+
+    published = publish_latest_plan(prompting_dir)
+    if published:
+        print(f"[Report] {published}")
 
 
 def cmd_eval_coach(args: argparse.Namespace) -> None:
@@ -368,6 +381,7 @@ def cmd_revise_plan(args: argparse.Namespace) -> None:
                 reeval_p = p.parent / f"{p.stem}-reeval.json"
                 if reeval_p.exists():
                     print(f"[Saved] {reeval_p}")
+            _publish_plan(p.parent)
 
     _run(_inner)
 
@@ -520,5 +534,6 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
         print(f"Original eval: {original_report_path}")
         print(f"Revised eval:  {revised_report_path}")
         print(f"Revised plan:  {revised_path}")
+        _publish_plan(prompting_dir)
 
     _run(_inner)

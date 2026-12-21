@@ -76,7 +76,7 @@ trailtraining --profile alice forecast
 trailtraining --profile alice coach --prompt training-plan --plan-days 28
 trailtraining --profile alice eval-coach --soft-eval --soft-eval-runs 2
 trailtraining --profile alice revise-plan --auto-reeval
-trailtraining --profile alice eval-coach --input ~/trailtraining-data/alice/prompting/revised-plan.json --soft-eval
+trailtraining --profile alice eval-coach --input ~/TrailTraining/alice/.data/prompting/revised-plan.json --soft-eval
 ```
 
 It also preserves separate original and revised evaluation artifacts so you can compare them directly.
@@ -179,7 +179,44 @@ trailtraining --profile alice auth-strava   # one-time Strava sign-in
 eval "$(trailtraining completion zsh)"      # optional: tab completion (bash and fish too)
 ```
 
-Add `export TRAILTRAINING_PROFILE=alice` to your shell profile to drop `--profile alice` from every command.
+`trailtraining use alice` makes `alice` the default, so you can drop `--profile alice` from every command (with only one profile it's picked automatically).
+
+### Where everything lives
+
+Everything goes in one folder you can see in Finder, with one subfolder per person:
+
+```
+~/TrailTraining/
+├── settings.env          ← shared by everyone: OpenRouter key, models, Strava app (optional)
+├── alice/
+│   ├── settings.env      ← alice's own keys, heart rate, goal, diet notes
+│   ├── Reports/          ← the files to open: report.html, today.txt, status.txt,
+│   │                        fueling.txt, training-plan.txt, training-plan.ics, *.md
+│   └── .data/            ← downloads, databases and working files (hidden; leave it alone)
+└── bob/
+    └── ...
+```
+
+`trailtraining open` opens your Reports folder (`open data`, `open settings` for the others). Set `TRAILTRAINING_HOME` to put the folder somewhere else, such as iCloud Drive.
+
+Several people on one computer:
+
+```bash
+trailtraining profiles                     # who's set up, and which one is active
+trailtraining use bob                      # switch the default
+trailtraining today --all                  # everyone's day (also: status --all, report --all)
+trailtraining schedule install --all       # one morning job for everyone
+trailtraining config set OPENROUTER_API_KEY sk-... --shared   # one key for everyone
+```
+
+**Upgrading from an older version?** Older versions kept settings in `~/.trailtraining/profiles/` and data in `~/trailtraining-data/` (or wherever `TRAILTRAINING_BASE_DIR` pointed). Those keep working, and `doctor` reminds you to move them:
+
+```bash
+trailtraining migrate --dry-run   # shows what will move; changes nothing
+trailtraining migrate             # moves it after you confirm
+```
+
+It moves each profile's data folder (renaming, not copying), puts identical keys in the shared `settings.env`, copies readable files into `Reports/`, keeps the old settings as `<name>.env.migrated`, and lists leftover folders for you to check. It never deletes anything.
 
 ## Everyday use
 
@@ -188,7 +225,7 @@ trailtraining today      # update data, readiness, today's session + advice, fue
 trailtraining status     # trends, intensity mix, plan vs actual, race checks, flags
 trailtraining report     # HTML report with charts, opens in your browser
 trailtraining fuel       # fueling targets for the upcoming plan days
-trailtraining schedule install --time 06:30   # run `today` every morning (notification + today.txt)
+trailtraining schedule install --time 06:30   # run `today` every morning (notification + Reports/today.txt)
 ```
 
 `today` prints something like:
@@ -240,7 +277,7 @@ Safety rules are built in: no calorie targets, deficits or weight-loss goals, no
 
 ```bash
 trailtraining config show                              # every setting, where it comes from, secrets masked
-trailtraining config set TRAILTRAINING_MAX_HR 188      # edit the profile file safely
+trailtraining config set TRAILTRAINING_MAX_HR 188      # edit the profile's settings.env safely
 trailtraining usage                                    # AI calls, tokens and cost over the last 30 days
 ```
 
@@ -248,7 +285,7 @@ Each AI command ends with a line like `AI usage: 7 call(s) · 52,310 tokens in /
 
 For more accurate effort on interval sessions, `run-all` / `fetch-strava` also download per-second heart-rate data for each activity, gradually to stay within Strava's rate limits (about 40 activities per run; `TRAILTRAINING_STRAVA_STREAMS=0` turns it off). Only a compact histogram of time per heart-rate band is stored.
 
-Profiles load from `~/.trailtraining/profiles/<profile>.env` (`init` creates it; `init --template` writes a commented template to fill in by hand). Values may be quoted, and `# comments` after a value are ignored:
+Settings load from `~/TrailTraining/<profile>/settings.env`, then the shared `~/TrailTraining/settings.env`; variables set in your shell win over both. `init` creates the file (`init --template` writes a commented template to fill in by hand). Values may be quoted, and `# comments` after a value are ignored:
 
 ```bash
 STRAVA_CLIENT_ID="..."
@@ -453,8 +490,10 @@ Each event has a stable ID per profile and date, so re-importing a revised plan 
 
 ## Output layout
 
+Readable results are copied to `~/TrailTraining/<profile>/Reports/`. The working files are in:
+
 ```
-~/trailtraining-data/<profile>/prompting/
+~/TrailTraining/<profile>/.data/prompting/
 ├── combined_rollups.json
 ├── formatted_personal_data.json
 ├── readiness_and_risk_forecast.json
@@ -466,15 +505,13 @@ Each event has a stable ID per profile and date, so re-importing a revised plan 
 ├── revised-plan-comparison.json
 ├── selected-plan.json / .txt
 ├── revised-plan-reeval.json           ← delta score (--auto-reeval only)
-├── training-plan.ics                  ← calendar export
 ├── status_report.json                 ← `status`
 ├── nutrition_targets.json             ← `fuel`
-├── today.txt / today.json             ← `today`
-├── report.html                        ← `report`
+├── today.json                         ← `today`
 └── coach_brief_<recovery-status|meal-plan|session-review|race-fueling>.md
 ```
 
-AI usage is logged to `~/trailtraining-data/<profile>/llm_usage.jsonl`.
+AI usage is logged to `~/TrailTraining/<profile>/.data/llm_usage.jsonl`.
 
 ---
 

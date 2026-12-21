@@ -1,4 +1,4 @@
-"""`trailtraining init`: create ~/.trailtraining/profiles/<profile>.env.
+"""`trailtraining init`: create ~/TrailTraining/<profile>/settings.env.
 
 Interactive by default (secrets are typed without echo). With --template, or
 when stdin is not a terminal, writes a commented template to fill in by hand.
@@ -22,7 +22,9 @@ PLAN_DAY_CHOICES = ("7", "14", "21", "28")
 
 
 def profile_path(profile: str) -> Path:
-    return Path.home() / ".trailtraining" / "profiles" / f"{profile}.env"
+    from trailtraining.home import settings_file
+
+    return settings_file(profile)
 
 
 def quote_env_value(value: str) -> str:
@@ -174,12 +176,19 @@ def _choice(options: tuple[str, ...]) -> Callable[[str], Optional[str]]:
     return check
 
 
-def collect_values(input_fn: InputFn, secret_fn: InputFn) -> dict[str, str]:
+def collect_values(
+    input_fn: InputFn, secret_fn: InputFn, shared: Optional[dict[str, str]] = None
+) -> dict[str, str]:
+    """Ask for each setting; skip the ones already in the shared settings file."""
     values: dict[str, str] = {}
+    shared = shared or {}
 
-    print("\nStrava API app (https://www.strava.com/settings/api)")
-    values["STRAVA_CLIENT_ID"] = _ask(input_fn, "  Client ID", required=True, validate=_digits)
-    values["STRAVA_CLIENT_SECRET"] = _ask(secret_fn, "  Client Secret (hidden)", required=True)
+    if shared.get("STRAVA_CLIENT_ID") and shared.get("STRAVA_CLIENT_SECRET"):
+        print("\nStrava API app: using the one in the shared settings.")
+    else:
+        print("\nStrava API app (https://www.strava.com/settings/api)")
+        values["STRAVA_CLIENT_ID"] = _ask(input_fn, "  Client ID", required=True, validate=_digits)
+        values["STRAVA_CLIENT_SECRET"] = _ask(secret_fn, "  Client Secret (hidden)", required=True)
 
     print("\nWellness data (sleep, resting HR, HRV)")
     provider = _ask(
@@ -216,7 +225,10 @@ def collect_values(input_fn: InputFn, secret_fn: InputFn) -> dict[str, str]:
     )
 
     print("\nAI coaching (optional; press Enter to skip)")
-    values["OPENROUTER_API_KEY"] = _ask(secret_fn, "  OpenRouter API key (hidden)")
+    if shared.get("OPENROUTER_API_KEY"):
+        print("  OpenRouter API key: using the one in the shared settings.")
+    else:
+        values["OPENROUTER_API_KEY"] = _ask(secret_fn, "  OpenRouter API key (hidden)")
     values["TRAILTRAINING_PRIMARY_GOAL"] = _ask(
         input_fn, "  Goal, e.g. '50k trail race, 2500m, on 2027-05-15'"
     )
@@ -257,7 +269,10 @@ def run_init(
         return path
 
     print(f"Setting up profile '{profile}'. Values are saved to {path} (readable only by you).")
-    values = collect_values(input_fn, secret_fn)
+    from trailtraining import home
+    from trailtraining.settings import read_profile_values
+
+    values = collect_values(input_fn, secret_fn, read_profile_values(home.shared_settings_file()))
     _write_private(path, render_profile(values))
 
     print(f"\n✅ Saved {path}")
@@ -270,4 +285,9 @@ def run_init(
         else "run-all"
     )
     print(f"  {cmd} {fetch}")
+    others = [p.name for p in home.list_profiles() if p.name != profile]
+    if others:
+        print(
+            f"\nTo make '{profile}' the default instead of passing --profile: trailtraining use {profile}"
+        )
     return path

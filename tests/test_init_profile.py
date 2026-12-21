@@ -13,6 +13,7 @@ from trailtraining.util.errors import ConfigError
 @pytest.fixture
 def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("TRAILTRAINING_HOME", raising=False)
     return tmp_path
 
 
@@ -56,7 +57,7 @@ def test_interactive_init_writes_private_profile(home: Path, capsys) -> None:
 
     path = run_init("me", input_fn=inputs, secret_fn=secrets, interactive=True)
 
-    assert path == home / ".trailtraining" / "profiles" / "me.env"
+    assert path == home / "TrailTraining" / "me" / "settings.env"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     text = path.read_text(encoding="utf-8")
     assert 'STRAVA_CLIENT_ID="12345"' in text
@@ -104,3 +105,22 @@ def test_cli_version_flag(capsys) -> None:
         build_parser().parse_args(["--version"])
     assert exc.value.code == 0
     assert capsys.readouterr().out.startswith("trailtraining ")
+
+
+def test_init_skips_settings_already_shared(home: Path, capsys) -> None:
+    shared = home / "TrailTraining" / "settings.env"
+    shared.parent.mkdir(parents=True)
+    shared.write_text("STRAVA_CLIENT_ID=1\nSTRAVA_CLIENT_SECRET=s\nOPENROUTER_API_KEY=k\n")
+    (home / "TrailTraining" / "me").mkdir()
+    (home / "TrailTraining" / "me" / "settings.env").write_text("")
+    inputs = _answers("intervals", "i1", "", "", "", "", "", "", "")
+    secrets = _answers("ivals-key")
+
+    path = run_init("mom", input_fn=inputs, secret_fn=secrets, interactive=True)
+
+    text = path.read_text()
+    assert "STRAVA_CLIENT_ID" not in text and "OPENROUTER_API_KEY" not in text
+    assert "INTERVALS_API_KEY" in text
+    out = capsys.readouterr().out
+    assert "using the one in the shared settings" in out
+    assert "trailtraining use mom" in out

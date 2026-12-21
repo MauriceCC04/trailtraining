@@ -147,7 +147,8 @@ def test_missing_client_id_is_config_error_with_hint(monkeypatch: pytest.MonkeyP
 
     with pytest.raises(ConfigError) as exc:
         StravaOAuthConfig.from_env()
-    assert "profiles/me.env" in (exc.value.hint or "")
+    assert "me/settings.env" in (exc.value.hint or "")
+    assert "config set STRAVA_CLIENT_ID" in (exc.value.hint or "")
 
 
 def test_revoked_refresh_token_triggers_new_sign_in(

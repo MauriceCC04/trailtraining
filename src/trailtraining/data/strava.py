@@ -58,13 +58,14 @@ def _get_env(name: str, required: bool = True, default: Optional[str] = None) ->
 def _require_env(name: str) -> str:
     value = os.getenv(name)
     if value is None or value.strip() == "":
+        from trailtraining.home import settings_hint
+
         profile = os.getenv("TRAILTRAINING_PROFILE", "default")
         raise ConfigError(
             message=f"Missing setting: {name}",
             hint=(
-                f"Add {name}=... to ~/.trailtraining/profiles/{profile}.env "
-                "(values are on your Strava API settings page), then run "
-                f"`trailtraining --profile {profile} doctor`."
+                f"Run `trailtraining --profile {profile} config set {name} ...` (or add it to "
+                f"{settings_hint(profile)}); values are on your Strava API settings page."
             ),
         )
     return value.strip()

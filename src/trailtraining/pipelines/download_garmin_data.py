@@ -51,8 +51,10 @@ def write_config(active_home: Optional[Path] = None) -> None:
     rhr_start = os.getenv("GARMIN_RHR_START_DATE", sleep_start)
     monitoring_start = os.getenv("GARMIN_MONITORING_START_DATE", sleep_start)
 
-    # Per-profile stored config (always in your real home)
-    stored_dir = Path.home() / ".trailtraining" / "garmin" / profile
+    # Per-profile stored config (with the profile's data in the new folder layout)
+    from trailtraining.home import garmin_dir
+
+    stored_dir = garmin_dir(profile)
     stored_cfg = stored_dir / "GarminConnectConfig.json"
 
     # Active GarminDb config location:

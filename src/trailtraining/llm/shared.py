@@ -138,8 +138,8 @@ def make_openrouter_client() -> OpenAI:
         raise ConfigError(
             message="Missing OpenRouter API key (needed for coach, soft eval and revise-plan).",
             hint=(
-                "Add OPENROUTER_API_KEY=sk-or-v1-... to your profile file "
-                "(~/.trailtraining/profiles/<profile>.env) or export it in your shell."
+                "Run `trailtraining config set OPENROUTER_API_KEY sk-or-v1-...` "
+                "(add --shared to use it for every profile)."
             ),
         )
 
