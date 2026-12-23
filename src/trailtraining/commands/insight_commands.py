@@ -191,14 +191,19 @@ def cmd_fuel(args: argparse.Namespace) -> None:
 
 def _fetch_latest(verbose: bool) -> Optional[str]:
     """Run the data pipeline for the configured provider. Returns a warning or None."""
+    from trailtraining import activity_source
     from trailtraining.data.strava import default_token_path
     from trailtraining.pipelines.strava import NO_SIGN_IN_ENV
     from trailtraining.providers import resolve_wellness_provider
     from trailtraining.util.errors import TrailTrainingError
 
-    if not default_token_path().exists():
+    if activity_source.resolve().name == "strava" and not default_token_path().exists():
         # Never start an interactive browser sign-in from `today` (it may run on a schedule).
-        return f"Not signed in to Strava yet: run `{_profile_cmd()} auth-strava` once. Showing saved data."
+        return (
+            "No source of activities yet: add an Intervals.icu key with "
+            f"`{_profile_cmd()} config set INTERVALS_API_KEY ...`, or connect Strava with "
+            f"`{_profile_cmd()} connect`. Showing saved data."
+        )
 
     buffer = io.StringIO()
     target = sys.stdout if verbose else buffer
@@ -225,6 +230,13 @@ def _fetch_latest(verbose: bool) -> Optional[str]:
             os.environ.pop(NO_SIGN_IN_ENV, None)
         else:
             os.environ[NO_SIGN_IN_ENV] = previous
+
+    from trailtraining import config
+
+    folder = config.current().paths.processing_directory
+    source = activity_source.resolve(folder)
+    if not activity_source.load_activities(source, folder):
+        return f"No activities arrived. {activity_source.GET_ALL_ACTIVITIES}"
     return None
 
 

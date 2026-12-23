@@ -131,10 +131,11 @@ def test_combine_main_reports_skipped_rollups_when_no_combined_data(
             combine_mod.config,
             "current",
             lambda: types.SimpleNamespace(
+                intervals_api_key="",
                 paths=types.SimpleNamespace(
                     processing_directory=processing,
                     prompting_directory=prompting,
-                )
+                ),
             ),
         )
         mp.setattr(combine_mod, "build_formatted_personal_profile", lambda **kwargs: None)

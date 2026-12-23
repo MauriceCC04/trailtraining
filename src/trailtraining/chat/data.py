@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Optional
 
-from trailtraining.util.state import load_json
+from trailtraining.activity_source import load_intervals
 
 HOW_TO_ADD_ACTIVITIES = (
     "The chat has no activities it may use. Strava doesn't allow its data to be given to an AI, "
@@ -54,18 +54,14 @@ def load_view(processing_dir: Path, prompting_dir: Path, *, today: date) -> Trai
     from trailtraining.analysis.adherence import load_latest_plan
     from trailtraining.analysis.labels import annotate_labels
     from trailtraining.data.combine import (
+        _activities_by_date,
         _goal_families,
-        _load_activities_by_date,
         _load_sleep_by_date,
     )
     from trailtraining.metrics.effort import annotate_combined
-    from trailtraining.pipelines.intervals import ACTIVITIES_FILE, _is_strava
 
-    path = processing_dir / ACTIVITIES_FILE
-    raw = load_json(path, default=None)
-    raw = raw if isinstance(raw, dict) else {}
-    by_day = _load_activities_by_date(str(path), raw.get("activities") or [])
-    by_day = {d: [a for a in acts if not _is_strava(a)] for d, acts in by_day.items()}
+    activities, from_strava = load_intervals(processing_dir)
+    by_day = _activities_by_date(activities)
     sleep = _load_sleep_by_date(str(processing_dir / "filtered_sleep.json"))
     combined = [
         {"date": d, "sleep": sleep.get(d), "activities": by_day.get(d, [])}
@@ -77,5 +73,5 @@ def load_view(processing_dir: Path, prompting_dir: Path, *, today: date) -> Trai
         today=today,
         combined=combined,
         plan=load_latest_plan(prompting_dir),
-        from_strava=int(raw.get("from_strava") or 0),
+        from_strava=from_strava,
     )

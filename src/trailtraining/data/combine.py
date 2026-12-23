@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
-from trailtraining import config
+from trailtraining import activity_source, config
 from trailtraining.analysis.labels import annotate_labels
 from trailtraining.data.personal_profile import build_formatted_personal_profile
 from trailtraining.metrics.effort import annotate_combined
@@ -79,13 +79,12 @@ def _load_sleep_by_date(path: str) -> dict[str, dict[str, Any]]:
     return {}
 
 
-def _load_activities_by_date(
-    path: str, rows: Optional[list[Any]] = None
-) -> dict[str, list[dict[str, Any]]]:
-    raw = load_json(path, default=[]) if rows is None else rows
-    if not isinstance(raw, list):
-        return {}
+def _load_activities_by_date(path: str) -> dict[str, list[dict[str, Any]]]:
+    raw = load_json(path, default=[])
+    return _activities_by_date(raw) if isinstance(raw, list) else {}
 
+
+def _activities_by_date(raw: list[Any]) -> dict[str, list[dict[str, Any]]]:
     out: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for a in raw:
         if not isinstance(a, dict):
@@ -215,13 +214,15 @@ def main() -> None:
     paths = runtime.paths
 
     sleep_path = paths.processing_directory / "filtered_sleep.json"
-    activities_path = paths.processing_directory / "strava_activities.json"
+    source = activity_source.resolve(paths.processing_directory)
 
     sleep_by_date = _load_sleep_by_date(str(sleep_path))
-    activities_by_date = _load_activities_by_date(str(activities_path))
+    activities_by_date = _activities_by_date(
+        activity_source.load_activities(source, paths.processing_directory)
+    )
 
     print(f"Loaded sleep days: {len(sleep_by_date)} from {sleep_path}")
-    print(f"Loaded activity days: {len(activities_by_date)} from {activities_path}")
+    print(activity_source.describe(source, paths.processing_directory))
 
     all_dates = sorted(set(sleep_by_date.keys()) | set(activities_by_date.keys()))
     combined: list[dict[str, Any]] = []
@@ -280,6 +281,7 @@ def main() -> None:
             if load_model is not None:
                 rollups["load_model"] = load_model
             rollups["effort_model"] = effort_model
+            rollups["activity_source"] = source.name
             pattern = build_load_pattern(combined, today=date.today(), families=_goal_families())
             if pattern is not None:
                 rollups["load_pattern"] = pattern

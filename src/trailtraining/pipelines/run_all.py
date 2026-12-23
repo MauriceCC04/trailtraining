@@ -1,13 +1,14 @@
 import logging
 import os
 import shutil
+from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from trailtraining import config
+from trailtraining import activity_source, config
 from trailtraining.data import combine as combine_jsons
 from trailtraining.pipelines import strava as strava_pipeline
-from trailtraining.providers import resolve_wellness_provider
+from trailtraining.providers import intervals_ready, resolve_wellness_provider
 
 log = logging.getLogger(__name__)
 
@@ -69,12 +70,18 @@ def main(
         from trailtraining.pipelines import garmin as garmin_pipeline
 
         garmin_pipeline.main()
+        if intervals_ready():  # sleep from Garmin, activities from Intervals.icu
+            from trailtraining.pipelines import intervals as intervals_pipeline
+
+            intervals_pipeline.save_activities(date.today().isoformat())
     else:
         from trailtraining.pipelines import intervals as intervals_pipeline
 
         intervals_pipeline.main()
 
-    strava_pipeline.main()
+    source = activity_source.resolve(paths.processing_directory)
+    if source.name == "strava":
+        strava_pipeline.main()
     combine_jsons.main()
 
     log.info("All pipelines completed successfully.")

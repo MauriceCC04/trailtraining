@@ -84,13 +84,14 @@ def cmd_run_all_intervals(args: argparse.Namespace) -> None:
 
 
 def cmd_init(args: argparse.Namespace) -> None:
-    from trailtraining.init_profile import run_init
+    from trailtraining.init_profile import check_intervals, run_init
 
     def _inner() -> None:
         run_init(
             getattr(args, "profile", None) or "default",
             force=getattr(args, "force", False),
             template=getattr(args, "template", False),
+            check=check_intervals,
         )
 
     _run(_inner)

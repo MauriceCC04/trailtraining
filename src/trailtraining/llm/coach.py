@@ -11,6 +11,7 @@ from openai import OpenAI
 
 import trailtraining.llm.coach_prompting as _coach_prompting
 from trailtraining import config
+from trailtraining.activity_source import warn_if_ai_gets_strava
 from trailtraining.llm.coach_io import (
     get_or_create_deterministic_forecast,
     load_coach_source_data,
@@ -890,6 +891,7 @@ def run_coach_brief(
     )
     if stale_note := calendar.stale_data_message():
         log.warning("%s", stale_note)
+    warn_if_ai_gets_strava(source_data.rollups)
     extras = build_prompt_extras(
         prompt,
         source_data.combined,

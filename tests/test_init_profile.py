@@ -38,9 +38,6 @@ def test_quoted_values_round_trip_through_loader(value: str, tmp_path: Path, mon
 
 def test_interactive_init_writes_private_profile(home: Path, capsys) -> None:
     inputs = _answers(
-        "abc",  # invalid client id -> re-asked
-        "12345",  # client id
-        "intervals",  # provider
         "",  # athlete id -> default 0
         "250",  # invalid max HR -> re-asked
         "188",  # max HR
@@ -53,14 +50,14 @@ def test_interactive_init_writes_private_profile(home: Path, capsys) -> None:
         "10",  # invalid plan days -> re-asked
         "28",
     )
-    secrets = _answers("strava-secret", "ivals-key", "")  # no OpenRouter key
+    secrets = _answers("ivals-key", "")  # no OpenRouter key
 
     path = run_init("me", input_fn=inputs, secret_fn=secrets, interactive=True)
 
     assert path == home / "TrailTraining" / "me" / "settings.env"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     text = path.read_text(encoding="utf-8")
-    assert 'STRAVA_CLIENT_ID="12345"' in text
+    assert 'INTERVALS_API_KEY="ivals-key"' in text and "STRAVA" not in text
     assert 'INTERVALS_ATHLETE_ID="0"' in text
     assert 'TRAILTRAINING_PLAN_DAYS="28"' in text
     assert 'TRAILTRAINING_MAX_HR="188"' in text
@@ -69,7 +66,7 @@ def test_interactive_init_writes_private_profile(home: Path, capsys) -> None:
     assert 'TRAILTRAINING_DIET_NOTES="vegetarian"' in text
     assert "OPENROUTER_API_KEY" not in text  # skipped
     out = capsys.readouterr().out
-    assert "trailtraining --profile me run-all-intervals" in out
+    assert "trailtraining --profile me today" in out and "connect" not in out.split("Next steps")[1]
 
 
 def test_init_refuses_to_overwrite(home: Path) -> None:
@@ -82,7 +79,7 @@ def test_init_refuses_to_overwrite(home: Path) -> None:
 def test_template_parses_and_doctor_can_read_it(home: Path, monkeypatch) -> None:
     path = run_init("me", interactive=False)
     text = path.read_text(encoding="utf-8")
-    assert "STRAVA_CLIENT_ID" in text and "OPENROUTER_API_KEY" in text
+    assert "INTERVALS_API_KEY" in text and "OPENROUTER_API_KEY" in text
 
     # Register every key with monkeypatch so the loaded values don't leak into other tests.
     for line in text.splitlines():
@@ -113,7 +110,7 @@ def test_init_skips_settings_already_shared(home: Path, capsys) -> None:
     shared.write_text("STRAVA_CLIENT_ID=1\nSTRAVA_CLIENT_SECRET=s\nOPENROUTER_API_KEY=k\n")
     (home / "TrailTraining" / "me").mkdir()
     (home / "TrailTraining" / "me" / "settings.env").write_text("")
-    inputs = _answers("intervals", "i1", "", "", "", "", "", "", "")
+    inputs = _answers("i1", "", "", "", "", "", "", "")
     secrets = _answers("ivals-key")
 
     path = run_init("mom", input_fn=inputs, secret_fn=secrets, interactive=True)

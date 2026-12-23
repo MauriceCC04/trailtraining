@@ -215,7 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="trailtraining",
         description=(
-            "TrailTraining: turn your Strava + Intervals.icu/Garmin data into readiness "
+            "TrailTraining: turn your Intervals.icu (or Strava/Garmin) data into readiness "
             "forecasts and auditable training plans."
         ),
         epilog=(
@@ -387,7 +387,7 @@ def build_parser() -> argparse.ArgumentParser:
     schedule_sub.add_parser("status", help="Show the schedule")
     schedule_p.set_defaults(func=cmd_schedule)
 
-    connect_p = sub.add_parser("connect", help="Connect Strava step by step (start here)")
+    connect_p = sub.add_parser("connect", help="Connect Strava, step by step (optional)")
     connect_p.add_argument(
         "--force", action="store_true", help="Sign in again or switch to another account."
     )
@@ -414,11 +414,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("fetch-garmin", help="Fetch/process data from Garmin").set_defaults(
         func=cmd_fetch_garmin
     )
-    sub.add_parser("combine", help="Combine Garmin + Strava JSONs").set_defaults(func=cmd_combine)
-
-    run_all_p = sub.add_parser(
-        "run-all", help="Run full pipeline (auto: Garmin OR Intervals -> Strava -> Combine)"
+    sub.add_parser("combine", help="Combine the downloaded activities and sleep data").set_defaults(
+        func=cmd_combine
     )
+
+    run_all_p = sub.add_parser("run-all", help="Download everything and combine it")
     _add_clean_args(run_all_p)
     run_all_p.add_argument(
         "--wellness-provider",
@@ -525,7 +525,7 @@ def build_parser() -> argparse.ArgumentParser:
     intervals_p.set_defaults(func=cmd_fetch_intervals)
 
     run_all_int_p = sub.add_parser(
-        "run-all-intervals", help="Run full pipeline (Intervals -> Strava -> Combine)"
+        "run-all-intervals", help="Same, with sleep data from Intervals.icu"
     )
     _add_clean_args(run_all_int_p)
     run_all_int_p.set_defaults(func=cmd_run_all_intervals)

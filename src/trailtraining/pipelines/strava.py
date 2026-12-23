@@ -455,7 +455,9 @@ def main() -> None:
 
     strava_streams.carry_over_histograms(existing, merged)
     if strava_streams.streams_enabled():
-        counts = strava_streams.fill_histograms(session, access_token, merged)
+        counts = strava_streams.fill_histograms(
+            lambda i: strava_streams.fetch_hr_histogram(session, access_token, i), merged
+        )
         if counts["fetched"] or counts["remaining"]:
             print(
                 f"Heart-rate details: {counts['fetched']} activities updated"

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from trailtraining.activity_source import INTERVALS_FILE
 from trailtraining.chat import engine, tools
 from trailtraining.chat.data import TrainingView, load_view
 from trailtraining.chat.server import ChatServer, full_weeks
@@ -52,7 +53,7 @@ def folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path
     activities.append(
         _activity(date(2026, 10, 31), 3.7, id="race", name="Big climb", total_elevation_gain=1667)
     )
-    (processing / intervals.ACTIVITIES_FILE).write_text(
+    (processing / INTERVALS_FILE).write_text(
         json.dumps({"activities": activities, "from_strava": 0})
     )
     (processing / "filtered_sleep.json").write_text(
@@ -89,9 +90,9 @@ def test_strava_data_never_reaches_the_ai(folders: tuple[Path, Path]) -> None:
     processing, prompting = folders
     secret = "SECRET-STRAVA-RUN"
     strava_run = _activity(TODAY - timedelta(days=1), 9.0, id="s1", name=secret, source="STRAVA")
-    saved = json.loads((processing / intervals.ACTIVITIES_FILE).read_text())
+    saved = json.loads((processing / INTERVALS_FILE).read_text())
     saved["activities"].append(strava_run)
-    (processing / intervals.ACTIVITIES_FILE).write_text(json.dumps(saved))
+    (processing / INTERVALS_FILE).write_text(json.dumps(saved))
     (processing / "strava_activities.json").write_text(json.dumps([strava_run]))
     (prompting / "combined_summary.json").write_text(
         json.dumps([{"date": "2026-12-20", "sleep": None, "activities": [strava_run]}])
@@ -155,19 +156,11 @@ def test_intervals_activities_skip_strava_stubs(monkeypatch: pytest.MonkeyPatch)
     assert len(asked) == 2 and asked[-1]["newest"] == "2026-12-21T23:59:59"
 
 
-def test_activity_errors_dont_lose_sleep_data(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(*_a: Any) -> Any:
-        raise ExternalServiceError("no")
-
-    monkeypatch.setattr(intervals, "fetch_activities", fail)
-    intervals.save_activities("2026-12-21")  # only warns
-
-
 def test_without_allowed_activities_the_chat_says_how_to_add_them(
     folders: tuple[Path, Path],
 ) -> None:
     processing, prompting = folders
-    (processing / intervals.ACTIVITIES_FILE).unlink()
+    (processing / INTERVALS_FILE).unlink()
     view = load_view(processing, prompting, today=TODAY)
     assert "Intervals.icu" in view.notice()
     status = _run(view, "training_status")

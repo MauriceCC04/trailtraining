@@ -306,6 +306,12 @@ def test_run_all_cli_calls_pipeline_in_order(
 
     from trailtraining.cli import main
 
+    monkeypatch.setenv("TRAILTRAINING_ACTIVITY_SOURCE", "strava")
     main(["run-all"])
-
     assert calls == ["intervals", "strava", "combine"]
+
+    calls.clear()  # Strava is left alone unless it's needed
+    monkeypatch.setenv("TRAILTRAINING_ACTIVITY_SOURCE", "auto")
+    monkeypatch.setenv("INTERVALS_API_KEY", "k")
+    main(["run-all"])
+    assert calls == ["intervals", "combine"]

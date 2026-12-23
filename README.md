@@ -2,7 +2,7 @@
 
 ![CI](https://github.com/MauriceCC04/trailtraining/actions/workflows/ci.yml/badge.svg)
 
-A local-first Python CLI that turns Strava, Garmin, and Intervals.icu data into auditable coaching artifacts for any endurance goal (running, trail, cycling, swimming, triathlon, hiking, rowing, skiing, or just getting fitter): structured plans, deterministic evaluation, readiness forecasting, soft rubric-based review, iterative revision, and calendar export.
+A local-first Python CLI that turns your Intervals.icu data (or Strava and Garmin) into auditable coaching artifacts for any endurance goal (running, trail, cycling, swimming, triathlon, hiking, rowing, skiing, or just getting fitter): structured plans, deterministic evaluation, readiness forecasting, soft rubric-based review, iterative revision, and calendar export.
 
 Most AI coaching tools are generic and unverifiable. `trailtraining` is an attempt to build something better: every output is grounded in local data, checked against explicit constraints, and revisable from its own evaluation report.
 
@@ -17,7 +17,7 @@ trailtraining eval-coach --input demo/plans/coach_brief_training-plan.json --rol
 ## How it works
 
 ```
-Strava / Garmin / Intervals.icu
+Intervals.icu / Strava / Garmin
         │
         ▼
    local ingestion
@@ -152,7 +152,7 @@ This means the project supports both:
 
 ## Setup
 
-**Requirements:** Python 3.10+, a Strava API application (since 30 June 2026 its owner needs a paid Strava subscription; up to 10 people can share one app, after upgrading it from single-player mode at strava.com/settings/api), one wellness source (GarminDB or Intervals.icu). An OpenRouter API key is only needed for the AI commands (`chat`, `coach`, evaluation).
+**Requirements:** Python 3.10+ and a free [Intervals.icu](https://intervals.icu) account with your watch connected. Its API key is the only key you need. An OpenRouter API key is needed for the AI commands (`chat`, `coach`, evaluation). Strava and Garmin sign-ins are optional.
 
 **Install once with [pipx](https://pipx.pypa.io)** so `trailtraining` works from any folder, without activating a virtual environment:
 
@@ -173,9 +173,9 @@ pipx install --editable .   # or: python3 -m venv .venv && source .venv/bin/acti
 Then set up a profile:
 
 ```bash
-trailtraining --profile alice init          # asks for your keys and writes the profile file
-trailtraining --profile alice connect       # connects Strava, step by step
-trailtraining --profile alice doctor        # checks everything and tells you the next command
+trailtraining --profile alice init          # asks for your Intervals.icu key and checks that it works
+trailtraining --profile alice today         # downloads your data and shows your day
+trailtraining --profile alice doctor        # if anything is wrong: checks everything, tells you the next command
 eval "$(trailtraining completion zsh)"      # optional: tab completion (bash and fish too)
 ```
 
@@ -187,7 +187,13 @@ trailtraining goal set "Gran fondo 160 km, 2500 m climbing, June 14 2027, 8 h/we
 
 `trailtraining use alice` makes `alice` the default, so you can drop `--profile alice` from every command (with only one profile it's picked automatically).
 
-`connect` offers to reuse a Strava app that someone else on this computer already set up, or walks you through creating one. It opens the right page, picks a free port, checks that activities really arrive, and warns you if the browser signed in as the wrong person.
+### Where your activities come from
+
+**Intervals.icu (default).** Connect COROS, Garmin, Polar, Suunto or another brand under Settings > Connections on intervals.icu, and use "Download old data" there for older sessions. Copy the API key from Settings > Developer Settings.
+
+**Strava (optional).** Only needed when your activities can't reach Intervals.icu from your watch or a file. `trailtraining connect` sets it up step by step: it can share a Strava app that someone else on this computer already uses, or walks you through creating one. Two things to know: the owner of a Strava API app needs a paid Strava subscription, and [Strava's API policy](https://www.strava.com/legal/api_policy) doesn't allow its data to be given to an AI, so `coach` warns you if your activities come from Strava.
+
+One source is used at a time. By default (`auto`), someone who already uses Strava switches to Intervals.icu once it has at least 90% of their recent sessions; `run-all` and `doctor` say which source is used and why. To choose yourself: `trailtraining config set TRAILTRAINING_ACTIVITY_SOURCE intervals` (or `strava`).
 
 ### Where everything lives
 
@@ -238,7 +244,7 @@ trailtraining chat --terminal                           # a conversation in the 
 
 The AI looks things up while it answers: sessions, totals, comparisons, sleep, readiness, your plan and goals. The app does the calculations, and each answer in the window shows what was checked. It can't change anything. The window runs only on your computer, conversations are saved in your data folder, and `TRAILTRAINING_CHAT_MODEL` picks a different model from the one used for plans.
 
-**Where its activities come from.** [Strava's API policy](https://www.strava.com/legal/api_policy) doesn't allow data from its API to be given to an AI, so the chat never uses it. It uses activities that reach Intervals.icu directly from your watch: connect COROS, Garmin, Polar, Suunto or another brand under Intervals.icu > Settings > Connections, then run `trailtraining fetch-intervals`, which prints how many activities the chat can use. Activities that Intervals.icu itself got from Strava can't be used.
+The chat only uses activities that reached Intervals.icu from your watch or a file, never Strava data (see [Where your activities come from](#where-your-activities-come-from)).
 
 ## Goals (any sport)
 
@@ -341,11 +347,12 @@ trailtraining usage                                    # AI calls, tokens and co
 
 Each AI command ends with a line like `AI usage: 7 call(s) · 52,310 tokens in / 9,840 out · $0.083` (cost appears when OpenRouter reports it). `run-training-cycle` now does one soft-evaluation run per evaluation by default (`--soft-eval-runs 2` for inter-rater checks) and works with Garmin too (`--wellness-provider garmin`).
 
-For more accurate effort on interval sessions, `run-all` / `fetch-strava` also download per-second heart-rate data for each activity, gradually to stay within Strava's rate limits (about 40 activities per run; `TRAILTRAINING_STRAVA_STREAMS=0` turns it off). Only a compact histogram of time per heart-rate band is stored.
+For more accurate effort on interval sessions, `run-all` also downloads per-second heart-rate data for each activity, gradually (about 100 activities per run from Intervals.icu, 40 from Strava; `TRAILTRAINING_STRAVA_STREAMS=0` turns it off). Only a compact histogram of time per heart-rate band is stored.
 
 Settings load from `~/TrailTraining/<profile>/settings.env`, then the shared `~/TrailTraining/settings.env`; variables set in your shell win over both. `init` creates the file (`init --template` writes a commented template to fill in by hand). Values may be quoted, and `# comments` after a value are ignored:
 
 ```bash
+# Strava (optional; `connect` fills these in)
 STRAVA_CLIENT_ID="..."
 STRAVA_CLIENT_SECRET="..."
 STRAVA_REDIRECT_URI="http://127.0.0.1:5000/authorization"   # optional; change the port if 5000 is busy (macOS AirPlay uses it)
@@ -401,7 +408,6 @@ As of March 2026:
 ```bash
 trailtraining --profile alice init            # first time only: create the profile
 trailtraining --profile alice doctor          # check setup; suggests the next command
-trailtraining --profile alice connect         # connect Strava, step by step
 trailtraining --profile alice run-all         # ingest + combine
 trailtraining --profile alice forecast        # readiness + overreach risk
 trailtraining --profile alice coach --prompt training-plan
