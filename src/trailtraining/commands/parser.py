@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 
+from trailtraining.commands.chat_commands import cmd_chat
 from trailtraining.commands.goal_commands import cmd_goal
 from trailtraining.commands.insight_commands import cmd_fuel, cmd_status, cmd_today
 from trailtraining.commands.llm_commands import (
@@ -15,6 +16,7 @@ from trailtraining.commands.llm_commands import (
 from trailtraining.commands.pipeline_commands import (
     cmd_auth_strava,
     cmd_combine,
+    cmd_connect,
     cmd_doctor,
     cmd_fetch_garmin,
     cmd_fetch_intervals,
@@ -213,7 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="trailtraining",
         description=(
-            "TrailTraining: turn your Strava + Intervals.icu/Garmin data into readiness "
+            "TrailTraining: turn your Intervals.icu (or Strava/Garmin) data into readiness "
             "forecasts and auditable training plans."
         ),
         epilog=(
@@ -258,6 +260,18 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "doctor", help="Check your setup and data, and suggest the next command"
     ).set_defaults(func=cmd_doctor)
+
+    chat_p = sub.add_parser(
+        "chat", help="Ask questions about your training in a chat window (uses AI)"
+    )
+    chat_p.add_argument("question", nargs="*", help="Ask one question here and print the answer.")
+    chat_p.add_argument(
+        "--terminal", action="store_true", help="Chat in the terminal instead of a window."
+    )
+    chat_p.add_argument(
+        "--no-browser", action="store_true", help="Print the link instead of opening it."
+    )
+    chat_p.set_defaults(func=cmd_chat)
 
     today_p = sub.add_parser(
         "today", help="Daily brief: update data, readiness, today's session, fueling"
@@ -373,7 +387,16 @@ def build_parser() -> argparse.ArgumentParser:
     schedule_sub.add_parser("status", help="Show the schedule")
     schedule_p.set_defaults(func=cmd_schedule)
 
-    auth_p = sub.add_parser("auth-strava", help="Run Strava auth flow (opens local server)")
+    connect_p = sub.add_parser("connect", help="Connect Strava, step by step (optional)")
+    connect_p.add_argument(
+        "--force", action="store_true", help="Sign in again or switch to another account."
+    )
+    connect_p.add_argument(
+        "--no-browser", action="store_true", help="Print links instead of opening them."
+    )
+    connect_p.set_defaults(func=cmd_connect)
+
+    auth_p = sub.add_parser("auth-strava", help="Sign in to Strava again (`connect` guides you)")
     auth_p.add_argument(
         "--force", action="store_true", help="Force reauthorization even if a token exists."
     )
@@ -391,11 +414,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("fetch-garmin", help="Fetch/process data from Garmin").set_defaults(
         func=cmd_fetch_garmin
     )
-    sub.add_parser("combine", help="Combine Garmin + Strava JSONs").set_defaults(func=cmd_combine)
-
-    run_all_p = sub.add_parser(
-        "run-all", help="Run full pipeline (auto: Garmin OR Intervals -> Strava -> Combine)"
+    sub.add_parser("combine", help="Combine the downloaded activities and sleep data").set_defaults(
+        func=cmd_combine
     )
+
+    run_all_p = sub.add_parser("run-all", help="Download everything and combine it")
     _add_clean_args(run_all_p)
     run_all_p.add_argument(
         "--wellness-provider",
@@ -502,7 +525,7 @@ def build_parser() -> argparse.ArgumentParser:
     intervals_p.set_defaults(func=cmd_fetch_intervals)
 
     run_all_int_p = sub.add_parser(
-        "run-all-intervals", help="Run full pipeline (Intervals -> Strava -> Combine)"
+        "run-all-intervals", help="Same, with sleep data from Intervals.icu"
     )
     _add_clean_args(run_all_int_p)
     run_all_int_p.set_defaults(func=cmd_run_all_intervals)

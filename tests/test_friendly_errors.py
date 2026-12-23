@@ -112,7 +112,7 @@ def test_doctor_suggests_fetch_when_ready(
     out = capsys.readouterr().out
     assert code == 0
     assert "Next step:" in out
-    assert "trailtraining --profile me auth-strava" in out
+    assert "not needed" in out and "--profile me connect" not in out  # the key is enough
     assert "trailtraining --profile me run-all-intervals" in out
 
 

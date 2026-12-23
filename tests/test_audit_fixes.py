@@ -324,3 +324,76 @@ def test_goal_dates_keep_the_named_day(text: str, expected: str, approximate: bo
 
     event = parse_goal_text(text, today=date(2026, 12, 21)).event
     assert (event.date, event.approximate_date) == (expected, approximate)
+
+
+def _strava_reply(status: int, body: str) -> Any:
+    import requests
+
+    resp = requests.Response()
+    resp.status_code, resp._content = status, body.encode()
+
+    class Session:
+        def request(self, *_a: Any, **_kw: Any) -> requests.Response:
+            return resp
+
+    return Session()
+
+
+def test_strava_403_says_when_the_app_is_switched_off() -> None:
+    from trailtraining.pipelines import strava
+    from trailtraining.util.errors import ExternalServiceError
+
+    inactive = (
+        '{"message":"Forbidden","errors":[{"resource":"Application",'
+        '"field":"Status","code":"Inactive"}]}'
+    )
+    with pytest.raises(ExternalServiceError, match="switched off") as err:
+        strava._api_get(_strava_reply(403, inactive), "/athlete/activities", "token")
+    assert "subscription" in (err.value.hint or "")
+    with pytest.raises(ExternalServiceError, match="HTTP 403") as other:
+        strava._api_get(_strava_reply(403, "something else"), "/athlete/activities", "token")
+    assert "something else" in (other.value.hint or "")
+
+
+def test_today_shows_how_to_fix_a_failed_update(
+    two_people: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trailtraining.commands import insight_commands
+    from trailtraining.pipelines import run_all_intervals
+    from trailtraining.util.errors import ExternalServiceError
+
+    common.apply_profile("mom")
+    tokens = two_people / "mom" / ".data" / "tokens"
+    tokens.mkdir()
+    (tokens / "strava_token.json").write_text("{}")
+    monkeypatch.setenv("TRAILTRAINING_WELLNESS_PROVIDER", "intervals")
+    monkeypatch.setenv("INTERVALS_API_KEY", "x")
+
+    def refuse() -> None:
+        raise ExternalServiceError(message="Strava said no", hint="Do this instead.")
+
+    monkeypatch.setattr(run_all_intervals, "main", refuse)
+    warning = insight_commands._fetch_latest(False) or ""
+    assert "Strava said no" in warning and "Do this instead." in warning
+
+
+def test_sign_in_names_the_connected_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from trailtraining.data.strava import StravaOAuthConfig
+    from trailtraining.pipelines import strava
+
+    class Server:
+        def __init__(self, *_a: Any, **_kw: Any) -> None: ...
+        def start(self) -> None: ...
+        def close(self) -> None: ...
+        def wait_for_code(self, timeout: float) -> str:
+            return "code"
+
+    token = {"access_token": "x", "athlete": {"firstname": "Ann", "lastname": "Example"}}
+    monkeypatch.setattr(strava, "AuthCallbackServer", Server)
+    monkeypatch.setattr(strava, "exchange_code_for_token", lambda *_a: token)
+    cfg = StravaOAuthConfig("1", "s", "http://127.0.0.1:5000/authorization")
+    strava._interactive_authorize(cfg, tmp_path / "t.json", open_browser=False)
+    out = capsys.readouterr().out
+    assert "Ann Example's Strava account" in out and "approval_prompt=force" in out

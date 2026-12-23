@@ -407,12 +407,12 @@ def cmd_run_training_cycle(args: argparse.Namespace) -> None:
             "clean_prompting": getattr(args, "clean_prompting", False),
         }
         if provider == "intervals":
-            print("==> Step 1/6: fetch data (Intervals.icu + Strava)")
+            print("==> Step 1/6: fetch data (Intervals.icu)")
             run_all_intervals.main(**clean_kwargs)
         else:
             from trailtraining.pipelines import run_all
 
-            print(f"==> Step 1/6: fetch data ({provider} + Strava)")
+            print(f"==> Step 1/6: fetch data ({provider})")
             run_all.main(wellness_provider=provider, **clean_kwargs)
 
         print("==> Step 2/6: forecast")

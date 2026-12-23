@@ -32,6 +32,12 @@ SETTINGS: tuple[Setting, ...] = (
         "Local sign-in callback",
         default="http://127.0.0.1:5000/authorization",
     ),
+    Setting(
+        "TRAILTRAINING_ACTIVITY_SOURCE",
+        "Data",
+        "intervals, strava, or auto (Intervals.icu once it has your recent sessions)",
+        default="auto",
+    ),
     Setting("TRAILTRAINING_WELLNESS_PROVIDER", "Wellness", "intervals or garmin", default="auto"),
     Setting("INTERVALS_API_KEY", "Wellness", "Intervals.icu API key", secret=True),
     Setting("INTERVALS_ATHLETE_ID", "Wellness", "Intervals.icu athlete ID", default="0"),
@@ -39,6 +45,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("GARMIN_PASSWORD", "Wellness", "Garmin Connect password", secret=True),
     Setting("OPENROUTER_API_KEY", "AI", "OpenRouter API key", secret=True),
     Setting("TRAILTRAINING_LLM_MODEL", "AI", "Plan model"),
+    Setting("TRAILTRAINING_CHAT_MODEL", "AI", "Chat model (default: the plan model)"),
     Setting("TRAILTRAINING_SOFT_EVAL_MODEL", "AI", "Evaluation model"),
     Setting(
         "TRAILTRAINING_PRIMARY_GOAL",

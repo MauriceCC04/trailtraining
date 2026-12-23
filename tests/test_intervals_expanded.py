@@ -209,6 +209,7 @@ class TestIntervalsMain:
                 prompting_directory=prompting,
             ),
             intervals_athlete_id="0",
+            intervals_api_key="k",
         )
 
     def test_raises_when_oldest_gt_newest(
@@ -232,6 +233,7 @@ class TestIntervalsMain:
     ) -> None:
         import trailtraining.pipelines.intervals as intervals_mod
 
+        monkeypatch.setattr(intervals_mod, "save_activities", lambda _newest: None)
         processing = tmp_path / "processing"
         prompting = tmp_path / "prompting"
         processing.mkdir()

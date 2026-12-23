@@ -9,12 +9,21 @@ from typing import Any, Optional
 import requests
 
 from trailtraining import config
+from trailtraining.activity_source import (
+    GET_ALL_ACTIVITIES,
+    INTERVALS_FILE,
+    is_strava,
+    load_intervals,
+)
+from trailtraining.activity_source import resolve as resolve_activity_source
 from trailtraining.util.errors import (
     ConfigError,
     DataValidationError,
     ExternalServiceError,
+    TrailTrainingError,
 )
 from trailtraining.util.http_retry import request_with_retry
+from trailtraining.util.state import save_json
 
 BASE_URL = os.getenv("INTERVALS_BASE_URL", "https://intervals.icu/api/v1")
 _SESSION = requests.Session()
@@ -239,6 +248,138 @@ def _summary(rows: list[dict[str, Any]], newest: str) -> str:
     return text
 
 
+ACTIVITY_LOOKBACK_DAYS = 730
+STREAMS_PER_RUN = 100  # Intervals.icu allows far more requests than Strava
+_ACTIVITY_FIELDS = (
+    "id",
+    "name",
+    "start_date",
+    "start_date_local",
+    "type",
+    "distance",
+    "moving_time",
+    "elapsed_time",
+    "total_elevation_gain",
+    "average_heartrate",
+    "max_heartrate",
+    "source",
+)
+
+
+def fetch_activities(oldest: str, newest: str) -> tuple[list[dict[str, Any]], int]:
+    """Activities Intervals.icu got from a watch or file, and how many came via Strava.
+
+    Intervals.icu isn't allowed to pass Strava activities on: it returns only a stub for
+    them. They are counted (to explain gaps) and never kept.
+    """
+    athlete_id = _env_str("INTERVALS_ATHLETE_ID") or config.current().intervals_athlete_id or "0"
+    first, last = date.fromisoformat(oldest), date.fromisoformat(newest)
+    kept: dict[str, dict[str, Any]] = {}
+    from_strava: set[str] = set()
+    start = first
+    while start <= last:
+        end = min(last, start + timedelta(days=CHUNK_DAYS - 1))
+        resp = _request_with_retry(
+            _SESSION,
+            "GET",
+            f"{BASE_URL}/athlete/{athlete_id}/activities",
+            params={"oldest": start.isoformat(), "newest": f"{end.isoformat()}T23:59:59"},
+            headers={**_auth_headers(), "Accept": "application/json"},
+        )
+        try:
+            data = resp.json()
+        except ValueError as err:
+            raise ExternalServiceError(
+                message="Intervals.icu sent activities in an unexpected format.",
+                hint=f"HTTP {resp.status_code}: {resp.text[:300]}",
+            ) from err
+        if not isinstance(data, list):
+            raise DataValidationError(
+                message="Unexpected Intervals.icu activities response.",
+                hint=f"Expected a list, got {type(data).__name__}.",
+            )
+        for row in data:
+            if not isinstance(row, dict) or row.get("id") is None:
+                continue
+            if is_strava(row):
+                from_strava.add(str(row["id"]))
+            elif row.get("start_date_local") and row.get("moving_time"):
+                slim = {k: row.get(k) for k in _ACTIVITY_FIELDS}
+                slim["sport_type"] = row.get("type")
+                kept[str(row["id"])] = slim
+        start = end + timedelta(days=1)
+    return sorted(kept.values(), key=lambda a: str(a["start_date_local"])), len(from_strava)
+
+
+def fetch_hr_histogram(activity_id: Any) -> Optional[dict[str, int]]:
+    """Seconds spent in each heart-rate band, from the second-by-second recording."""
+    from trailtraining.pipelines.strava_streams import RateLimited, histogram_from_streams
+
+    resp = _SESSION.get(
+        f"{BASE_URL}/activity/{activity_id}/streams.json",
+        params={"types": "time,heartrate"},
+        headers={**_auth_headers(), "Accept": "application/json"},
+        timeout=30,
+    )
+    if resp.status_code == 429:
+        raise RateLimited()
+    if resp.status_code == 404:
+        return {}  # no recording: don't ask again
+    resp.raise_for_status()
+    data = resp.json()
+    streams = {
+        str(s.get("type")): s.get("data") or []
+        for s in (data if isinstance(data, list) else [])
+        if isinstance(s, dict)
+    }
+    return histogram_from_streams(streams.get("time", []), streams.get("heartrate", []))
+
+
+def save_activities(newest: str) -> None:
+    from trailtraining.pipelines import strava_streams
+
+    oldest = (date.fromisoformat(newest) - timedelta(days=ACTIVITY_LOOKBACK_DAYS)).isoformat()
+    print("Fetching Intervals activities...")
+    activities, from_strava = fetch_activities(oldest, newest)
+    folder = config.current().paths.processing_directory
+    previous, _ = load_intervals(folder)
+    strava_streams.carry_over_histograms(previous, activities)
+    if strava_streams.streams_enabled():
+        counts = strava_streams.fill_histograms(
+            fetch_hr_histogram, activities, limit=strava_streams.per_run_limit(STREAMS_PER_RUN)
+        )
+        if counts["remaining"]:
+            print(
+                f"Heart-rate details: {counts['fetched']} activities updated, "
+                f"{counts['remaining']} still to fetch on later runs"
+            )
+    save_json(
+        folder / INTERVALS_FILE,
+        {"activities": activities, "from_strava": from_strava},
+        compact=True,
+    )
+    text = f"Activities from your watch: {len(activities)}"
+    if activities:
+        first, last = activities[0], activities[-1]
+        text += f", {first['start_date_local'][:10]} to {last['start_date_local'][:10]}"
+    if from_strava:
+        text += (
+            f" ({from_strava} more reached Intervals.icu through Strava, which doesn't let it "
+            f"pass them on). {GET_ALL_ACTIVITIES}"
+        )
+    print(text)
+
+
+def _save_activities_if_needed(newest: str) -> None:
+    """Only a problem when activities come from here; otherwise Strava has them."""
+    try:
+        save_activities(newest)
+    except (TrailTrainingError, requests.RequestException) as err:
+        if resolve_activity_source().name == "intervals":
+            raise
+        log.warning("Couldn't fetch activities from Intervals.icu: %s", err)
+
+
 def _validate_ymd(s: str, name: str) -> str:
     s = (s or "").strip()
     try:
@@ -286,3 +427,4 @@ def main(*, oldest: Optional[str] = None, newest: Optional[str] = None) -> None:
     ensure_personal_stub(runtime)
     print(f"Intervals wellness saved: {out}")
     print(_summary(normalized, newest_v))
+    _save_activities_if_needed(newest_v)

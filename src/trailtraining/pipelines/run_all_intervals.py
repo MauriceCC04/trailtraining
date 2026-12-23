@@ -5,7 +5,7 @@ def main(
     *, clean: bool = False, clean_processing: bool = False, clean_prompting: bool = False
 ) -> None:
     """
-    Back-compat wrapper: Run full pipeline (Intervals → Strava → Combine).
+    Back-compat wrapper: Run full pipeline (Intervals → Strava if needed → Combine).
 
     By default we DO NOT wipe processing/ so Strava incremental state is preserved.
     """

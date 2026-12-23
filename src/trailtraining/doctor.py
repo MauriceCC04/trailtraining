@@ -83,12 +83,39 @@ def _check_profile(r: _Report, profile: str, cmd: str) -> None:
         r.ok("Other profiles", ", ".join(others))
 
 
-def _check_strava(r: _Report, cmd: str) -> None:
+def _check_activities(r: _Report, cmd: str) -> bool:
+    """Returns whether Strava is needed."""
+    from trailtraining import activity_source
+
+    _section("Activities")
+    folder = Path(config.processing_directory())
+    try:
+        source = activity_source.resolve(folder)
+    except TrailTrainingError as err:
+        r.bad(err.message, err.hint or "")
+        return False
+    text = activity_source.describe(source, folder).removeprefix("Activities: ")
+    if source.name == "intervals" and activity_source.load_intervals(folder)[0]:
+        r.ok("Source", text)
+    elif not config.intervals_api_key() and source.chosen_by == "auto":
+        r.warn("Source", f"{text}. Intervals.icu is easier: it only needs an API key")
+    else:
+        r.warn("Source", text)
+    return source.name == "strava"
+
+
+def _check_strava(r: _Report, cmd: str, *, needed: bool) -> None:
     from trailtraining.data.strava import DEFAULT_REDIRECT_URI, default_token_path
     from trailtraining.pipelines.strava import _redirect_listen_address
 
-    _section("Strava")
+    _section("Strava (optional)")
     raw_id = (os.getenv("STRAVA_CLIENT_ID") or "").strip()
+    if not needed:
+        if raw_id:
+            r.ok("Set up, but not needed", "your activities come from Intervals.icu")
+        else:
+            r.ok("Not connected, and not needed")
+        return
     if not raw_id:
         r.bad("STRAVA_CLIENT_ID missing", "copy it from https://www.strava.com/settings/api")
     elif not raw_id.isdigit():
@@ -118,10 +145,10 @@ def _check_strava(r: _Report, cmd: str) -> None:
         if port and _port_in_use(host, port):
             r.warn(
                 f"Port {port} is in use",
-                "sign-in will fail; set STRAVA_REDIRECT_URI to another port, e.g. "
+                "`connect` picks a free one unless STRAVA_REDIRECT_URI is set; if it is, use e.g. "
                 "http://127.0.0.1:8765/authorization (on macOS, AirPlay Receiver uses 5000)",
             )
-        r.suggest(f"{cmd} auth-strava")
+        r.suggest(f"{cmd} connect")
 
 
 def _check_wellness(r: _Report, cmd: str) -> Optional[str]:
@@ -330,7 +357,7 @@ def main() -> None:
     config.ensure_directories()
 
     _check_profile(r, profile, cmd)
-    _check_strava(r, cmd)
+    _check_strava(r, cmd, needed=_check_activities(r, cmd))
     provider = _check_wellness(r, cmd)
     has_key = _check_ai(r)
     _check_data(r, cmd, provider, has_key, today=date.today())

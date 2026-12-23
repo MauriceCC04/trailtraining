@@ -538,14 +538,18 @@ class _FakeSession(requests.Session):
 
 
 def test_fill_histograms_respects_limit_and_rate_limit() -> None:
-    from trailtraining.pipelines.strava_streams import carry_over_histograms, fill_histograms
+    from trailtraining.pipelines.strava_streams import (
+        carry_over_histograms,
+        fetch_hr_histogram,
+        fill_histograms,
+    )
 
     acts = [
         {"id": i, "start_date": f"2026-12-{i + 1:02d}", "average_heartrate": 140} for i in range(5)
     ]
     acts.append({"id": 99, "start_date": "2026-12-20"})  # no HR: skipped
     session = _FakeSession([200, 429])
-    counts = fill_histograms(session, "tok", acts, limit=4)
+    counts = fill_histograms(lambda i: fetch_hr_histogram(session, "tok", i), acts, limit=4)
     assert counts == {"fetched": 1, "remaining": 4}
     assert "hr_histogram" in acts[4]  # newest first
     assert session.calls == 2

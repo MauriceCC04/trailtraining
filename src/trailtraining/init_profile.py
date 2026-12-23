@@ -39,20 +39,17 @@ def quote_env_value(value: str) -> str:
 TEMPLATE = f"""# TrailTraining profile. Lines starting with # are comments.
 # Fill in the values, then run: trailtraining --profile {{profile}} doctor
 
-# --- Strava (required) -------------------------------------------------------
-# Create an API app at https://www.strava.com/settings/api
-# (set "Authorization Callback Domain" to 127.0.0.1).
-STRAVA_CLIENT_ID=""
-STRAVA_CLIENT_SECRET=""
-# Optional; change the port if 5000 is busy (macOS AirPlay Receiver uses it).
-# STRAVA_REDIRECT_URI="http://127.0.0.1:5000/authorization"
-
-# --- Wellness data: Intervals.icu (recommended) --------------------------------
-# intervals.icu > Settings > Developer Settings
+# --- Your data: Intervals.icu (the only key you need) ---------------------------
+# 1. Connect your watch under Settings > Connections on https://intervals.icu
+# 2. Copy the API key from Settings > Developer Settings
 INTERVALS_API_KEY=""
 INTERVALS_ATHLETE_ID="0"
 
-# --- ...or Garmin via GarminDb (pip install "trailtraining[garmin]") ----------
+# --- Strava (optional) ---------------------------------------------------------
+# Only if your activities can't reach Intervals.icu from your watch. Run:
+#   trailtraining --profile {{profile}} connect
+
+# --- Garmin sleep data via GarminDb (optional; pip install "trailtraining[garmin]")
 # GARMIN_EMAIL=""
 # GARMIN_PASSWORD=""
 # TRAILTRAINING_WELLNESS_PROVIDER="garmin"
@@ -188,30 +185,18 @@ def collect_values(
     values: dict[str, str] = {}
     shared = shared or {}
 
-    if shared.get("STRAVA_CLIENT_ID") and shared.get("STRAVA_CLIENT_SECRET"):
-        print("\nStrava API app: using the one in the shared settings.")
-    else:
-        print("\nStrava API app (https://www.strava.com/settings/api)")
-        values["STRAVA_CLIENT_ID"] = _ask(input_fn, "  Client ID", required=True, validate=_digits)
-        values["STRAVA_CLIENT_SECRET"] = _ask(secret_fn, "  Client Secret (hidden)", required=True)
-
-    print("\nWellness data (sleep, resting HR, HRV)")
-    provider = _ask(
-        input_fn,
-        "  Source: intervals or garmin",
-        default="intervals",
-        validate=_choice(("intervals", "garmin")),
-    )
-    values["TRAILTRAINING_WELLNESS_PROVIDER"] = provider
-    if provider == "intervals":
-        print("  (intervals.icu > Settings > Developer Settings)")
-        values["INTERVALS_API_KEY"] = _ask(secret_fn, "  Intervals API key (hidden)", required=True)
-        values["INTERVALS_ATHLETE_ID"] = _ask(input_fn, "  Intervals athlete ID", default="0")
-    else:
-        values["GARMIN_EMAIL"] = _ask(input_fn, "  Garmin Connect email", required=True)
-        values["GARMIN_PASSWORD"] = _ask(
-            secret_fn, "  Garmin Connect password (hidden)", required=True
+    print("\nYour data: Intervals.icu (free)")
+    print("  1. Sign up at https://intervals.icu and connect your watch under Settings >")
+    print("     Connections. Use 'Download old data' there to get older sessions.")
+    print("  2. Copy the API key from Settings > Developer Settings.")
+    values["INTERVALS_API_KEY"] = _ask(secret_fn, "  Intervals.icu API key (hidden)")
+    if values["INTERVALS_API_KEY"]:
+        values["INTERVALS_ATHLETE_ID"] = _ask(
+            input_fn, "  Athlete ID (press Enter for your own)", default="0"
         )
+        values["TRAILTRAINING_WELLNESS_PROVIDER"] = "intervals"
+    else:
+        print("  Skipped. Without it you need Strava (`connect`) for your activities.")
 
     print("\nHeart rate (optional; press Enter to estimate it from your data)")
     values["TRAILTRAINING_MAX_HR"] = _ask(
@@ -247,6 +232,36 @@ def collect_values(
     return values
 
 
+def check_intervals(values: dict[str, str]) -> None:
+    """Try the new key right away, so a typo or an unconnected watch shows up now."""
+    from datetime import date, timedelta
+
+    from trailtraining.activity_source import GET_ALL_ACTIVITIES
+    from trailtraining.pipelines import intervals
+    from trailtraining.util.errors import TrailTrainingError
+
+    os.environ["INTERVALS_API_KEY"] = values["INTERVALS_API_KEY"]
+    os.environ["INTERVALS_ATHLETE_ID"] = values.get("INTERVALS_ATHLETE_ID") or "0"
+    print("Checking your Intervals.icu key...")
+    today = date.today()
+    first = (today - timedelta(days=60)).isoformat()
+    try:
+        found, from_strava = intervals.fetch_activities(first, today.isoformat())
+    except (TrailTrainingError, OSError) as err:
+        print(f"⚠️  That didn't work: {err}")
+        print("   Copy the key again from intervals.icu > Settings > Developer Settings.")
+        return
+    if found:
+        print(f"✅ It works: {len(found)} activities in the last 60 days.")
+    elif from_strava:
+        print(
+            f"⚠️  The key works, but all {from_strava} recent activities reached Intervals.icu "
+            f"through Strava, which doesn't let it pass them on. {GET_ALL_ACTIVITIES}"
+        )
+    else:
+        print(f"⚠️  The key works, but there are no activities yet. {GET_ALL_ACTIVITIES}")
+
+
 def run_init(
     profile: str,
     *,
@@ -255,6 +270,7 @@ def run_init(
     input_fn: InputFn = input,
     secret_fn: InputFn = getpass.getpass,
     interactive: Optional[bool] = None,
+    check: Optional[Callable[[dict[str, str]], None]] = None,
 ) -> Path:
     path = profile_path(profile)
     cmd = "trailtraining" if profile == "default" else f"trailtraining --profile {profile}"
@@ -282,15 +298,13 @@ def run_init(
     _write_private(path, render_profile(values))
 
     print(f"\n✅ Saved {path}")
+    if check is not None and values.get("INTERVALS_API_KEY"):
+        check(values)
     print("Next steps:")
+    if not values.get("INTERVALS_API_KEY"):
+        print(f"  {cmd} connect   # Strava, step by step")
     print(f"  {cmd} doctor")
-    print(f"  {cmd} auth-strava")
-    fetch = (
-        "run-all-intervals"
-        if values.get("TRAILTRAINING_WELLNESS_PROVIDER") == "intervals"
-        else "run-all"
-    )
-    print(f"  {cmd} {fetch}")
+    print(f"  {cmd} today")
     if not values.get("TRAILTRAINING_PRIMARY_GOAL"):
         print(f'  {cmd} goal set "..."   # what you are training for, in your own words')
     others = [p.name for p in home.list_profiles() if p.name != profile]

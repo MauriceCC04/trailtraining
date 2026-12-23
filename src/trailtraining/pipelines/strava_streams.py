@@ -1,4 +1,4 @@
-"""Heart-rate histograms from Strava activity streams.
+"""Heart-rate histograms from second-by-second recordings (Strava or Intervals.icu).
 
 Average heart rate hides interval sessions (hard reps averaged with easy
 recoveries). With the per-second heart-rate stream we store a compact
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from typing import Any, Optional
 
 import requests
@@ -35,12 +36,12 @@ def streams_enabled() -> bool:
     }
 
 
-def per_run_limit() -> int:
+def per_run_limit(default: int = DEFAULT_PER_RUN) -> int:
     raw = (os.getenv("TRAILTRAINING_STRAVA_STREAMS_PER_RUN") or "").strip()
     try:
-        return max(0, int(raw)) if raw else DEFAULT_PER_RUN
+        return max(0, int(raw)) if raw else default
     except ValueError:
-        return DEFAULT_PER_RUN
+        return default
 
 
 def histogram_from_streams(time_s: list[Any], heartrate: list[Any]) -> dict[str, int]:
@@ -93,8 +94,7 @@ def carry_over_histograms(existing: list[dict[str, Any]], merged: list[dict[str,
 
 
 def fill_histograms(
-    session: requests.Session,
-    access_token: str,
+    fetch: Callable[[Any], Optional[dict[str, int]]],
     activities: list[dict[str, Any]],
     *,
     limit: Optional[int] = None,
@@ -112,9 +112,9 @@ def fill_histograms(
     fetched = failed = 0
     for activity in todo[:limit]:
         try:
-            hist = fetch_hr_histogram(session, access_token, activity["id"])
+            hist = fetch(activity["id"])
         except RateLimited:
-            log.info("Strava rate limit reached; remaining heart-rate details next time.")
+            log.info("Rate limit reached; remaining heart-rate details next time.")
             break
         except (requests.RequestException, ValueError) as err:
             failed += 1

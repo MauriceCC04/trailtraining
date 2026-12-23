@@ -53,6 +53,7 @@ class AuthCallbackServer:
         self.expected_state = expected_state
         self.service_name = service_name
         self.code: Optional[str] = None
+        self.scope: Optional[str] = None
         self.error: Optional[str] = None
         self._done = threading.Event()
         self._httpd: Optional[_Server] = None
@@ -119,7 +120,7 @@ class AuthCallbackServer:
         if self.error:
             raise ExternalServiceError(
                 message=f"{self.service_name} authorization failed: {self.error}",
-                hint="Rerun the command and click 'Authorize' on the Strava page.",
+                hint="Click 'Authorize' on the Strava page next time.",
             )
         assert self.code is not None
         return self.code
@@ -188,6 +189,7 @@ class AuthCallbackServer:
                     return
 
                 server.code = code
+                server.scope = first("scope")
                 server._done.set()
                 self._reply(
                     200,

@@ -234,10 +234,11 @@ class TestCombineMain:
         import types
 
         return types.SimpleNamespace(
+            intervals_api_key="",
             paths=types.SimpleNamespace(
                 processing_directory=processing,
                 prompting_directory=prompting,
-            )
+            ),
         )
 
     def test_main_writes_summary_and_rollups_when_last_date_valid(
