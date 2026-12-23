@@ -118,10 +118,10 @@ def _check_strava(r: _Report, cmd: str) -> None:
         if port and _port_in_use(host, port):
             r.warn(
                 f"Port {port} is in use",
-                "sign-in will fail; set STRAVA_REDIRECT_URI to another port, e.g. "
+                "`connect` picks a free one unless STRAVA_REDIRECT_URI is set; if it is, use e.g. "
                 "http://127.0.0.1:8765/authorization (on macOS, AirPlay Receiver uses 5000)",
             )
-        r.suggest(f"{cmd} auth-strava")
+        r.suggest(f"{cmd} connect")
 
 
 def _check_wellness(r: _Report, cmd: str) -> Optional[str]:

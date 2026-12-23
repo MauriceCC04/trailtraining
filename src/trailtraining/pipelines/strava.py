@@ -8,8 +8,10 @@ retries/backoff, and removes legacy pandas/stravalib/pickle dependencies.
 from __future__ import annotations
 
 import os
+import socket
 import time
 import webbrowser
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -19,6 +21,7 @@ import requests
 
 from trailtraining import config
 from trailtraining.data.strava import (
+    DEFAULT_REDIRECT_URI,
     StravaOAuthConfig,
     build_authorize_url,
     default_token_path,
@@ -26,13 +29,19 @@ from trailtraining.data.strava import (
     get_valid_token,
     save_token,
 )
-from trailtraining.util.errors import ConfigError, DataValidationError, ExternalServiceError
+from trailtraining.util.errors import (
+    AppRejectedError,
+    ConfigError,
+    DataValidationError,
+    ExternalServiceError,
+)
 from trailtraining.util.http_retry import request_with_retry
 from trailtraining.util.state import load_json, save_json
 from trailtraining.web.auth_server import AuthCallbackServer
 
 STRAVA_API_BASE = "https://www.strava.com/api/v3"
 ACTIVITIES_PATH = "/athlete/activities"
+SIGN_IN_PORTS = (5000, 8765, 8766, 8767)
 
 DEFAULT_LOOKBACK_DAYS = int(os.getenv("TRAILTRAINING_STRAVA_LOOKBACK_DAYS", "365"))
 MAX_PAGES = int(os.getenv("TRAILTRAINING_STRAVA_MAX_PAGES", "0"))
@@ -79,12 +88,11 @@ def _explain_refusal(err: ExternalServiceError) -> ExternalServiceError:
     """Signing in again doesn't help when Strava has switched off the API app itself."""
     said = (err.hint or "").lower()
     if "HTTP 403" in err.message and "application" in said and "inactive" in said:
-        return ExternalServiceError(
+        return AppRejectedError(
             message="Strava has switched off the API app this profile uses",
             hint="Since 30 June 2026 the owner of a Strava API app needs a paid Strava "
-            "subscription. Subscribe with that account, or use the STRAVA_CLIENT_ID and "
-            "STRAVA_CLIENT_SECRET of someone who has one (up to 10 people can share an app), "
-            "then sign in again with `auth-strava --force`.",
+            "subscription. Subscribe with that account, or run `connect` to use the app of "
+            "someone else on this computer who has one (up to 10 people can share an app).",
         )
     return err
 
@@ -151,12 +159,46 @@ def _redirect_listen_address(redirect_uri: str) -> tuple[str, int, str]:
     return host, port, parsed.path or "/"
 
 
-def _interactive_authorize(
-    cfg: StravaOAuthConfig,
-    token_path: Optional[Path] = None,
-    *,
-    open_browser: bool = True,
-) -> dict[str, Any]:
+def callback_host() -> str:
+    raw = (os.getenv("STRAVA_REDIRECT_URI") or "").strip() or DEFAULT_REDIRECT_URI
+    return _redirect_listen_address(raw)[0]
+
+
+def _port_free(host: str, port: int) -> bool:
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((host, port))
+        except OSError:
+            return False
+    return True
+
+
+def redirect_uri_for_sign_in() -> str:
+    """The configured address, or the first free port when none is configured.
+
+    macOS uses port 5000 for AirPlay. Strava only checks the domain, so any port works.
+    """
+    configured = (os.getenv("STRAVA_REDIRECT_URI") or "").strip()
+    if configured:
+        return configured
+    host, _port, path = _redirect_listen_address(DEFAULT_REDIRECT_URI)
+    for port in SIGN_IN_PORTS:
+        if _port_free(host, port):
+            return f"http://{host}:{port}{path}"
+    return DEFAULT_REDIRECT_URI
+
+
+def athlete_name(token: dict[str, Any]) -> str:
+    athlete = token.get("athlete")
+    if not isinstance(athlete, dict):
+        return ""
+    return " ".join(str(athlete.get(k) or "") for k in ("firstname", "lastname")).strip()
+
+
+def sign_in(cfg: StravaOAuthConfig, *, open_browser: bool = True) -> dict[str, Any]:
+    """Ask for approval in the browser and return the new token (without saving it)."""
     host, port, path = _redirect_listen_address(cfg.redirect_uri)
     # Always show Strava's page: it names the account, so the wrong person isn't connected.
     url, state = build_authorize_url(cfg, always_ask=True)
@@ -173,20 +215,36 @@ def _interactive_authorize(
             except Exception:  # pragma: no cover - depends on the desktop
                 pass
         print(
-            f"\nWaiting for the authorization callback on {cfg.redirect_uri} "
-            f"(Ctrl+C to cancel, times out after {int(AUTH_TIMEOUT_SECONDS // 60)} min)...\n"
+            f"\nWaiting for you to approve it "
+            f"(Ctrl+C to cancel, times out after {int(AUTH_TIMEOUT_SECONDS // 60)} min)."
+        )
+        print(
+            "If Strava says the limit of connected athletes is exceeded, the app's owner has to "
+            "upgrade it\nfrom single-player mode at https://www.strava.com/settings/api.\n"
         )
         code = server.wait_for_code(timeout=AUTH_TIMEOUT_SECONDS)
+        granted = getattr(server, "scope", None)
     finally:
         server.close()
 
-    token = exchange_code_for_token(cfg, code)
+    if granted is not None and "activity:read" not in granted:
+        raise ExternalServiceError(
+            message="Strava access was approved without your activities",
+            hint="Sign in again and leave the 'View data about your activities' boxes ticked.",
+        )
+    return exchange_code_for_token(cfg, code)
+
+
+def _interactive_authorize(
+    cfg: StravaOAuthConfig,
+    token_path: Optional[Path] = None,
+    *,
+    open_browser: bool = True,
+) -> dict[str, Any]:
+    token = sign_in(cfg, open_browser=open_browser)
     save_token(token, token_path)
-    athlete = token.get("athlete")
-    if isinstance(athlete, dict):
-        name = " ".join(str(athlete.get(k) or "") for k in ("firstname", "lastname")).strip()
-        if name:
-            print(f"Connected to {name}'s Strava account.")
+    if name := athlete_name(token):
+        print(f"Connected to {name}'s Strava account.")
     return token
 
 
@@ -209,7 +267,7 @@ def _get_or_auth_token(cfg: StravaOAuthConfig) -> dict[str, Any]:
 
 def auth_main(*, force: bool = False, open_browser: bool = True) -> None:
     config.ensure_directories()
-    cfg = StravaOAuthConfig.from_env()
+    cfg = replace(StravaOAuthConfig.from_env(), redirect_uri=redirect_uri_for_sign_in())
     token_path = default_token_path()
 
     if not force:

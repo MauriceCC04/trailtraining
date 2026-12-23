@@ -25,6 +25,10 @@ class ExternalServiceError(TrailTrainingError):
     pass
 
 
+class AppRejectedError(ExternalServiceError):
+    """The Strava API app itself is the problem, so signing in again won't help."""
+
+
 class ArtifactError(TrailTrainingError):
     pass
 

@@ -79,8 +79,10 @@ def _load_sleep_by_date(path: str) -> dict[str, dict[str, Any]]:
     return {}
 
 
-def _load_activities_by_date(path: str) -> dict[str, list[dict[str, Any]]]:
-    raw = load_json(path, default=[])
+def _load_activities_by_date(
+    path: str, rows: Optional[list[Any]] = None
+) -> dict[str, list[dict[str, Any]]]:
+    raw = load_json(path, default=[]) if rows is None else rows
     if not isinstance(raw, list):
         return {}
 

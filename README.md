@@ -152,7 +152,7 @@ This means the project supports both:
 
 ## Setup
 
-**Requirements:** Python 3.10+, a Strava API application (since 30 June 2026 its owner needs a paid Strava subscription; up to 10 people can share one app, after upgrading it from single-player mode at strava.com/settings/api), one wellness source (GarminDB or Intervals.icu). An OpenRouter API key is only needed for the AI coaching commands.
+**Requirements:** Python 3.10+, a Strava API application (since 30 June 2026 its owner needs a paid Strava subscription; up to 10 people can share one app, after upgrading it from single-player mode at strava.com/settings/api), one wellness source (GarminDB or Intervals.icu). An OpenRouter API key is only needed for the AI commands (`chat`, `coach`, evaluation).
 
 **Install once with [pipx](https://pipx.pypa.io)** so `trailtraining` works from any folder, without activating a virtual environment:
 
@@ -174,8 +174,8 @@ Then set up a profile:
 
 ```bash
 trailtraining --profile alice init          # asks for your keys and writes the profile file
+trailtraining --profile alice connect       # connects Strava, step by step
 trailtraining --profile alice doctor        # checks everything and tells you the next command
-trailtraining --profile alice auth-strava   # one-time Strava sign-in
 eval "$(trailtraining completion zsh)"      # optional: tab completion (bash and fish too)
 ```
 
@@ -186,6 +186,8 @@ trailtraining goal set "Gran fondo 160 km, 2500 m climbing, June 14 2027, 8 h/we
 ```
 
 `trailtraining use alice` makes `alice` the default, so you can drop `--profile alice` from every command (with only one profile it's picked automatically).
+
+`connect` offers to reuse a Strava app that someone else on this computer already set up, or walks you through creating one. It opens the right page, picks a free port, checks that activities really arrive, and warns you if the browser signed in as the wrong person.
 
 ### Where everything lives
 
@@ -225,6 +227,18 @@ trailtraining migrate             # moves it after you confirm
 ```
 
 It moves each profile's data folder (renaming, not copying), puts identical keys in the shared `settings.env`, copies readable files into `Reports/`, keeps the old settings as `<name>.env.migrated`, and lists leftover folders for you to check. It never deletes anything.
+
+## Ask questions about your training
+
+```bash
+trailtraining chat                                      # opens a chat window in your browser
+trailtraining chat "Was October harder than November?"  # one question, answered in the terminal
+trailtraining chat --terminal                           # a conversation in the terminal
+```
+
+The AI looks things up while it answers: sessions, totals, comparisons, sleep, readiness, your plan and goals. The app does the calculations, and each answer in the window shows what was checked. It can't change anything. The window runs only on your computer, conversations are saved in your data folder, and `TRAILTRAINING_CHAT_MODEL` picks a different model from the one used for plans.
+
+**Where its activities come from.** [Strava's API policy](https://www.strava.com/legal/api_policy) doesn't allow data from its API to be given to an AI, so the chat never uses it. It uses activities that reach Intervals.icu directly from your watch: connect COROS, Garmin, Polar, Suunto or another brand under Intervals.icu > Settings > Connections, then run `trailtraining fetch-intervals`, which prints how many activities the chat can use. Activities that Intervals.icu itself got from Strava can't be used.
 
 ## Goals (any sport)
 
@@ -387,7 +401,7 @@ As of March 2026:
 ```bash
 trailtraining --profile alice init            # first time only: create the profile
 trailtraining --profile alice doctor          # check setup; suggests the next command
-trailtraining --profile alice auth-strava     # Strava sign-in (opens your browser)
+trailtraining --profile alice connect         # connect Strava, step by step
 trailtraining --profile alice run-all         # ingest + combine
 trailtraining --profile alice forecast        # readiness + overreach risk
 trailtraining --profile alice coach --prompt training-plan

@@ -40,7 +40,8 @@ TEMPLATE = f"""# TrailTraining profile. Lines starting with # are comments.
 # Fill in the values, then run: trailtraining --profile {{profile}} doctor
 
 # --- Strava (required) -------------------------------------------------------
-# Create an API app at https://www.strava.com/settings/api
+# Easiest: leave this empty and run `trailtraining --profile {{profile}} connect`.
+# By hand: create an API app at https://www.strava.com/settings/api
 # (set "Authorization Callback Domain" to 127.0.0.1).
 STRAVA_CLIENT_ID=""
 STRAVA_CLIENT_SECRET=""
@@ -191,9 +192,12 @@ def collect_values(
     if shared.get("STRAVA_CLIENT_ID") and shared.get("STRAVA_CLIENT_SECRET"):
         print("\nStrava API app: using the one in the shared settings.")
     else:
-        print("\nStrava API app (https://www.strava.com/settings/api)")
-        values["STRAVA_CLIENT_ID"] = _ask(input_fn, "  Client ID", required=True, validate=_digits)
-        values["STRAVA_CLIENT_SECRET"] = _ask(secret_fn, "  Client Secret (hidden)", required=True)
+        print("\nStrava API app (press Enter to set this up later, step by step, with `connect`)")
+        values["STRAVA_CLIENT_ID"] = _ask(input_fn, "  Client ID", validate=_digits)
+        if values["STRAVA_CLIENT_ID"]:
+            values["STRAVA_CLIENT_SECRET"] = _ask(
+                secret_fn, "  Client Secret (hidden)", required=True
+            )
 
     print("\nWellness data (sleep, resting HR, HRV)")
     provider = _ask(
@@ -283,8 +287,8 @@ def run_init(
 
     print(f"\n✅ Saved {path}")
     print("Next steps:")
+    print(f"  {cmd} connect   # Strava, step by step")
     print(f"  {cmd} doctor")
-    print(f"  {cmd} auth-strava")
     fetch = (
         "run-all-intervals"
         if values.get("TRAILTRAINING_WELLNESS_PROVIDER") == "intervals"

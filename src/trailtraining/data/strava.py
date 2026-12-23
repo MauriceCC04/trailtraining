@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 
 import requests
 
-from trailtraining.util.errors import ConfigError, ExternalServiceError
+from trailtraining.util.errors import AppRejectedError, ConfigError, ExternalServiceError
 
 log = logging.getLogger(__name__)
 
@@ -64,8 +64,8 @@ def _require_env(name: str) -> str:
         raise ConfigError(
             message=f"Missing setting: {name}",
             hint=(
-                f"Run `trailtraining --profile {profile} config set {name} ...` (or add it to "
-                f"{settings_hint(profile)}); values are on your Strava API settings page."
+                f"Run `trailtraining --profile {profile} connect` for step-by-step setup (or add "
+                f"it to {settings_hint(profile)}; it's on your Strava API settings page)."
             ),
         )
     return value.strip()
@@ -128,6 +128,12 @@ def exchange_code_for_token(
         timeout=30,
     )
     if not resp.ok:
+        if '"application"' in resp.text.lower():
+            raise AppRejectedError(
+                message="Strava didn't accept this Client ID and Client Secret",
+                hint="Copy both again from https://www.strava.com/settings/api "
+                "(the secret is not the Access Token), then run `connect`.",
+            )
         raise ExternalServiceError(
             message=f"Strava rejected the authorization code (HTTP {resp.status_code}).",
             hint=(
@@ -213,5 +219,8 @@ def get_valid_token(
             )
             return None
         raise
+    # A refresh reply doesn't repeat whose account it is.
+    if isinstance(token.get("athlete"), dict):
+        new_token.setdefault("athlete", token["athlete"])
     save_token(new_token, token_path)
     return new_token

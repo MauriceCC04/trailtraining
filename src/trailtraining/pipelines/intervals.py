@@ -13,8 +13,10 @@ from trailtraining.util.errors import (
     ConfigError,
     DataValidationError,
     ExternalServiceError,
+    TrailTrainingError,
 )
 from trailtraining.util.http_retry import request_with_retry
+from trailtraining.util.state import save_json
 
 BASE_URL = os.getenv("INTERVALS_BASE_URL", "https://intervals.icu/api/v1")
 _SESSION = requests.Session()
@@ -239,6 +241,97 @@ def _summary(rows: list[dict[str, Any]], newest: str) -> str:
     return text
 
 
+# Activities, used where Strava's terms don't allow Strava data (the chat).
+ACTIVITIES_FILE = "intervals_activities.json"
+ACTIVITY_LOOKBACK_DAYS = 730
+_ACTIVITY_FIELDS = (
+    "id",
+    "name",
+    "start_date",
+    "start_date_local",
+    "type",
+    "distance",
+    "moving_time",
+    "elapsed_time",
+    "total_elevation_gain",
+    "average_heartrate",
+    "max_heartrate",
+    "source",
+)
+
+
+def _is_strava(activity: dict[str, Any]) -> bool:
+    return str(activity.get("source") or "").upper() == "STRAVA" or (
+        "strava" in str(activity.get("_note") or "").lower()
+    )
+
+
+def fetch_activities(oldest: str, newest: str) -> tuple[list[dict[str, Any]], int]:
+    """Activities Intervals.icu got from a watch or file, and how many came via Strava.
+
+    Intervals.icu isn't allowed to pass Strava activities on: it returns only a stub for
+    them. They are counted (to explain gaps) and never kept.
+    """
+    athlete_id = _env_str("INTERVALS_ATHLETE_ID") or config.current().intervals_athlete_id or "0"
+    first, last = date.fromisoformat(oldest), date.fromisoformat(newest)
+    kept: dict[str, dict[str, Any]] = {}
+    from_strava: set[str] = set()
+    start = first
+    while start <= last:
+        end = min(last, start + timedelta(days=CHUNK_DAYS - 1))
+        resp = _request_with_retry(
+            _SESSION,
+            "GET",
+            f"{BASE_URL}/athlete/{athlete_id}/activities",
+            params={"oldest": start.isoformat(), "newest": f"{end.isoformat()}T23:59:59"},
+            headers={**_auth_headers(), "Accept": "application/json"},
+        )
+        try:
+            data = resp.json()
+        except ValueError as err:
+            raise ExternalServiceError(
+                message="Intervals.icu sent activities in an unexpected format.",
+                hint=f"HTTP {resp.status_code}: {resp.text[:300]}",
+            ) from err
+        if not isinstance(data, list):
+            raise DataValidationError(
+                message="Unexpected Intervals.icu activities response.",
+                hint=f"Expected a list, got {type(data).__name__}.",
+            )
+        for row in data:
+            if not isinstance(row, dict) or row.get("id") is None:
+                continue
+            if _is_strava(row):
+                from_strava.add(str(row["id"]))
+            elif row.get("start_date_local") and row.get("moving_time"):
+                slim = {k: row.get(k) for k in _ACTIVITY_FIELDS}
+                slim["sport_type"] = row.get("type")
+                kept[str(row["id"])] = slim
+        start = end + timedelta(days=1)
+    return sorted(kept.values(), key=lambda a: str(a["start_date_local"])), len(from_strava)
+
+
+def save_activities(newest: str) -> None:
+    """Best effort: sleep data must not be lost because activities failed."""
+    oldest = (date.fromisoformat(newest) - timedelta(days=ACTIVITY_LOOKBACK_DAYS)).isoformat()
+    try:
+        activities, from_strava = fetch_activities(oldest, newest)
+    except (TrailTrainingError, requests.RequestException) as err:
+        log.warning("Couldn't fetch activities from Intervals.icu for the chat: %s", err)
+        return
+    save_json(
+        config.current().paths.processing_directory / ACTIVITIES_FILE,
+        {"activities": activities, "from_strava": from_strava},
+        compact=True,
+    )
+    text = f"Activities for the chat: {len(activities)} from your watch"
+    if activities:
+        text += f", {activities[0]['start_date_local'][:10]} to {activities[-1]['start_date_local'][:10]}"
+    if from_strava:
+        text += f" ({from_strava} more came via Strava and can't be used with AI)"
+    print(text)
+
+
 def _validate_ymd(s: str, name: str) -> str:
     s = (s or "").strip()
     try:
@@ -286,3 +379,4 @@ def main(*, oldest: Optional[str] = None, newest: Optional[str] = None) -> None:
     ensure_personal_stub(runtime)
     print(f"Intervals wellness saved: {out}")
     print(_summary(normalized, newest_v))
+    save_activities(newest_v)

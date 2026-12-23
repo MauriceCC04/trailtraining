@@ -39,6 +39,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("GARMIN_PASSWORD", "Wellness", "Garmin Connect password", secret=True),
     Setting("OPENROUTER_API_KEY", "AI", "OpenRouter API key", secret=True),
     Setting("TRAILTRAINING_LLM_MODEL", "AI", "Plan model"),
+    Setting("TRAILTRAINING_CHAT_MODEL", "AI", "Chat model (default: the plan model)"),
     Setting("TRAILTRAINING_SOFT_EVAL_MODEL", "AI", "Evaluation model"),
     Setting(
         "TRAILTRAINING_PRIMARY_GOAL",

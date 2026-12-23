@@ -6,6 +6,18 @@ from typing import Any
 from trailtraining.commands.common import _run
 
 
+def cmd_connect(args: argparse.Namespace) -> None:
+    from trailtraining.connect import run_connect
+
+    _run(
+        lambda: run_connect(
+            getattr(args, "profile", None) or "default",
+            force=getattr(args, "force", False),
+            open_browser=not getattr(args, "no_browser", False),
+        )
+    )
+
+
 def cmd_auth_strava(args: argparse.Namespace) -> None:
     from trailtraining.pipelines import strava
 
