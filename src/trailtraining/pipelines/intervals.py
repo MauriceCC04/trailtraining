@@ -263,6 +263,7 @@ _ACTIVITY_FIELDS = (
     "average_heartrate",
     "max_heartrate",
     "source",
+    "device_name",
 )
 
 

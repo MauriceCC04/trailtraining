@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrailTraining</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/drawing.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="bar" id="bar" hidden>
+  <span class="brand">TrailTraining</span>
+  <nav aria-label="Pages">
+    <a href="#plan" data-tab="plan">Plan</a>
+    <a href="#chat" data-tab="chat">Chat</a>
+    <a href="#settings" data-tab="settings">Settings</a>
+  </nav>
+</header>
+<p class="banner" id="banner" role="alert" hidden></p>
+<noscript><p class="banner">This app needs JavaScript.</p></noscript>
+
+<main>
+  <section id="door" class="narrow" hidden>
+    <h1>A training plan from your own data</h1>
+    <p>Connect Intervals.icu, get a plan for your goal, and ask questions about your training.</p>
+    <div class="switch" role="group" aria-label="Sign in or create an account">
+      <button type="button" id="show-login" aria-pressed="true">Sign in</button>
+      <button type="button" id="show-signup" aria-pressed="false">Create account</button>
+    </div>
+    <form id="login" class="card">
+      <label>Email <input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>
+      <button class="go" type="submit">Sign in</button>
+      <p class="err" role="alert" hidden></p>
+      <p class="fine">Forgot your password? Ask the person who runs this app for a new link.</p>
+    </form>
+    <form id="signup" class="card" hidden>
+      <label>Email <input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+      <label>Password <input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="200" aria-describedby="pwhelp"></label>
+      <p class="fine" id="pwhelp">At least 12 characters.</p>
+      <label>Invitation code <input name="code" required maxlength="200" autocomplete="off"></label>
+      <label class="check"><input name="consent" type="checkbox" required>
+        <span>I agree that this app stores my training, sleep and heart-rate data, and sends the parts it needs to an AI service to write plans and answer questions. I can delete everything at any time. <a href="/privacy">How my data is handled</a></span></label>
+      <button class="go" type="submit">Create account</button>
+      <p class="err" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <section id="newpass" class="narrow" hidden>
+    <h1>Choose a new password</h1>
+    <form id="reset" class="card">
+      <label>New password <input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="200"></label>
+      <p class="fine">At least 12 characters. You'll be signed out everywhere.</p>
+      <button class="go" type="submit">Save password</button>
+      <p class="err" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <section id="plan" class="col" hidden>
+    <div id="connect" class="card" hidden>
+      <h2>Connect Intervals.icu</h2>
+      <p>The app reads your activities, sleep, resting heart rate and HRV. It can't change anything there.</p>
+      <p class="fine">Activities that reached Intervals.icu through Strava are left out, because Strava doesn't allow its data to be given to an AI. Connect your watch to Intervals.icu directly to include them.</p>
+      <button class="go" type="button" id="oauth">Connect Intervals.icu</button>
+      <form id="keyform">
+        <label>Your own API key <input name="api_key" type="password" autocomplete="off" required minlength="8" maxlength="200"></label>
+        <p class="fine">Only you, as the owner of this app, can use a key. It's at the bottom of Settings on intervals.icu, under Developer Settings. It is stored encrypted.</p>
+        <button class="go" type="submit">Connect with key</button>
+        <p class="err" role="alert" hidden></p>
+      </form>
+      <p id="noway" class="notice" hidden>Connecting isn't set up yet. The person who runs this app has to register it with Intervals.icu first.</p>
+    </div>
+
+    <div id="progress" class="progress" role="status" hidden>
+      <span id="step"></span><button type="button" id="stopjob" class="plain">Stop</button>
+    </div>
+    <p id="joberror" class="notice" role="alert" hidden></p>
+
+    <svg class="ridge" id="ridge" viewBox="0 0 1000 150" preserveAspectRatio="none" role="img"></svg>
+    <p class="ridgenote" id="ridgenote"></p>
+    <p class="fine" id="sources"></p>
+
+    <div id="theplan"></div>
+
+    <form id="planform" class="card" hidden>
+      <h2 id="planform-title">Make a plan</h2>
+      <label>Your goal <input name="goal" maxlength="500" placeholder="50 km trail race with 2,500 m of climbing on 12 June 2027"></label>
+      <label>Anything to plan around <textarea name="lifestyle_notes" rows="2" maxlength="1000" placeholder="No trails on weekdays, at most 6 hours a week"></textarea></label>
+      <label>Length <select name="plan_days">
+        <option value="7">1 week</option><option value="14">2 weeks</option>
+        <option value="21">3 weeks</option><option value="28">4 weeks</option></select></label>
+      <button class="go" type="submit">Make a plan</button>
+      <p class="err" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <section id="chat" hidden>
+    <details class="earlier" id="earlier"><summary>Earlier chats</summary>
+      <button class="go" type="button" id="new">New chat</button>
+      <ul id="chats"></ul></details>
+    <div class="talk">
+      <div class="scroll" id="scroll">
+        <div class="col" id="start">
+          <h1>What do you want to know about your training?</h1>
+          <p class="notice" id="nodata" hidden>There is no training data yet. Connect Intervals.icu on the Plan page first.</p>
+          <ul class="asks" id="asks"></ul>
+        </div>
+        <div class="col log" id="log" aria-live="polite" hidden></div>
+      </div>
+      <form id="ask" class="col">
+        <div class="box">
+          <label class="sr" for="text">Your question</label>
+          <textarea id="text" rows="1" maxlength="8000" placeholder="Ask about a run, a block or your plan"></textarea>
+          <button class="send" id="send" type="submit" disabled>Ask</button>
+        </div>
+        <p class="hint" id="hint" role="status"></p>
+      </form>
+    </div>
+  </section>
+
+  <section id="settings" class="col" hidden>
+    <h1>Settings</h1>
+    <h2>Intervals.icu</h2>
+    <p id="conn"></p>
+    <p class="row"><button type="button" class="plain" id="sync">Update my data</button>
+      <button type="button" class="plain" id="disconnect">Disconnect</button></p>
+    <h2>AI use this month</h2>
+    <meter id="meter" min="0"></meter>
+    <p id="spent"></p>
+    <h2>Your account</h2>
+    <p id="email"></p>
+    <p class="row"><button type="button" class="plain" id="logout">Sign out</button>
+      <a href="/privacy">How my data is handled</a></p>
+    <h2>Delete</h2>
+    <p>Deleting is immediate and can't be undone.</p>
+    <p class="row"><button type="button" class="danger" data-delete="data">Delete my training data</button>
+      <button type="button" class="danger" data-delete="account">Delete my account</button></p>
+  </section>
+</main>
+
+<dialog id="confirm">
+  <form id="confirmform" class="card">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <label>Your password <input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>
+    <p class="err" role="alert" hidden></p>
+    <p class="row"><button class="danger" type="submit" id="confirm-go"></button>
+      <button class="plain" type="button" id="confirm-no">Keep it</button></p>
+  </form>
+</dialog>
+</body>
+</html>

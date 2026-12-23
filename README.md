@@ -246,6 +246,81 @@ The AI looks things up while it answers: sessions, totals, comparisons, sleep, r
 
 The chat only uses activities that reached Intervals.icu from your watch or a file, never Strava data (see [Where your activities come from](#where-your-activities-come-from)).
 
+## Hosted web app
+
+The same engine as a website for several people: each person creates an account, connects Intervals.icu, gets a plan and can chat with their data. It runs on FastAPI and Postgres in Docker. The CLI above doesn't need any of it.
+
+### Try it on your computer
+
+You need Docker and an [OpenRouter key](https://openrouter.ai/settings/keys).
+
+```bash
+cp deploy/.env.example deploy/.env      # then fill in the required values
+docker compose build
+docker compose run --rm --no-deps web python -m trailtraining.hosted.admin new-key   # paste into ENCRYPTION_KEYS
+docker compose up                       # http://localhost:8000
+```
+
+Create an account with the `OWNER_EMAIL` address to connect with your own Intervals.icu API key.
+
+### Connecting Intervals.icu for other people
+
+The [Intervals.icu API terms](https://www.intervals.icu/api-terms/) don't let an app with several users collect their API keys: they have to connect through Intervals.icu's own sign-in. [Register the app](https://intervals.icu/oauth/apply) with the redirect address `<PUBLIC_URL>/connect/intervals/callback`, then set `INTERVALS_CLIENT_ID` and `INTERVALS_CLIENT_SECRET`. Until that is approved, only the owner can connect.
+
+There is no Strava option, because [Strava's API policy](https://www.strava.com/legal/api_policy) doesn't allow its data to be given to an AI. Activities that reached Intervals.icu through Strava are left out, and the database refuses to store them.
+
+### Put it online (Google Cloud)
+
+The scripts use Cloud Run for the app, Cloud SQL for Postgres and Secret Manager for the keys. You need a project with billing and the [`gcloud` command](https://cloud.google.com/sdk/docs/install), or open the repository in Cloud Shell.
+
+```bash
+gcloud auth login
+cp deploy/gcp/config.example.sh deploy/gcp/config.sh   # then fill it in
+deploy/gcp/setup.sh     # once: database, secrets, permissions
+deploy/gcp/deploy.sh    # now and after every change
+```
+
+The smallest database costs about $10 a month from the moment `setup.sh` creates it. The app itself only costs money while it is used. The spending cap below covers AI only, so also set a [budget alert](https://cloud.google.com/billing/docs/how-to/budgets) for the project.
+
+### How it protects people
+
+| | |
+|---|---|
+| Accounts | Passwords are hashed with Argon2id. Sessions are random tokens in an HttpOnly cookie, stored as hashes, for 30 days. Sign-in attempts are limited per email and per address. New accounts need an invitation code and explicit agreement to the use of health data. |
+| Credentials | Intervals.icu tokens and keys are encrypted with AES-256-GCM. The key isn't in the database, and each value is bound to its owner. |
+| Separation | Every sync, plan and answer runs in its own process and temporary folder with one person's data. That process has no access to the database or the encryption keys. |
+| Deletion | Settings has "Delete my training data" and "Delete my account". Both ask for the password, take effect at once, stop running work and end the app's access at Intervals.icu. Backups expire after 7 days. |
+| Spending | Per person ($3) and for the whole app ($25) per month, set with `PERSON_MONTHLY_USD` and `APP_MONTHLY_USD`. The most a call could cost is set aside before it starts, so requests at the same time can't pass the cap together. As a second limit, set a credit limit on the OpenRouter key itself. |
+| AI providers | Requests go only to providers that don't train on the data and, with `AI_ZERO_RETENTION=1`, don't keep it. |
+
+Before you invite people you don't know, have the privacy page (`src/trailtraining/hosted/static/privacy.html`) checked against the law where you and they live. Health data has stricter rules, for example in the EU and UK. If data or keys may have leaked, the Intervals.icu terms ask you to tell them within 24 hours.
+
+### Running it
+
+The app has no email service, so you send password links yourself:
+
+```bash
+python -m trailtraining.hosted.admin reset-link anna@example.com   # works once, for 24 hours
+python -m trailtraining.hosted.admin spending                      # this month, per person
+python -m trailtraining.hosted.admin reencrypt                     # after putting a new key first in ENCRYPTION_KEYS
+```
+
+With Docker Compose, put `docker compose exec web` in front. On Google Cloud, `gcloud run jobs` can run the same command with the app's image and secrets; what it prints appears in the job's log.
+
+### How it fits together
+
+```
+browser ── FastAPI (app.py) ── Postgres
+               │                 accounts, encrypted credentials, activities,
+               │                 wellness, plans, chats, jobs, spending
+               └─ one process per job (worker.py)
+                    sync   Intervals.icu → activities and wellness
+                    plan   sync if needed → forecast → coach → rule check
+                    chat   look-ups on the person's data → streamed answer
+```
+
+Everything is in `src/trailtraining/hosted`; the tables are in `migrations/0001_initial.sql`.
+
 ## Goals (any sport)
 
 The coach plans for **your** goal, not a built-in sport template. Describe it once:
@@ -612,17 +687,28 @@ mypy src/trailtraining
 ruff check .
 ```
 
+The hosted app's tests need its extra packages and an empty Postgres database, whose contents they delete. Without one they are skipped:
+
+```bash
+pip install -e ".[dev,analysis,web]"
+TEST_DATABASE_URL=postgresql://user:password@localhost:5432/scratch pytest tests/hosted
+```
+
+`python -m tests.hosted.fake_services` starts stand-ins for Intervals.icu and the AI, to try the website without accounts or cost: set `INTERVALS_URL=http://127.0.0.1:8099`, `OPENROUTER_BASE_URL=http://127.0.0.1:8099/ai` and any `INTERVALS_CLIENT_ID` and `INTERVALS_CLIENT_SECRET`, then run `uvicorn --factory trailtraining.hosted.app:create_app`.
+
 ---
 
 ## Stack
 
 Python 3.10–3.14 · Pydantic v2 · OpenAI SDK (OpenRouter) · pytest · ruff · mypy
 
+Hosted app: FastAPI · Postgres (psycopg 3) · Docker · Google Cloud Run, Cloud SQL and Secret Manager
+
 ---
 
 ## Limitations
 
-* Requires user-managed credentials and local setup to run
+* The CLI requires user-managed credentials and local setup to run
 * Effort scoring uses heart rate only (no power or pace models yet); activities without heart rate use per-sport defaults
 * ATL / CTL / TSB are only as good as that underlying daily load signal
 * Readiness/risk scoring still relies mainly on rolling-baseline heuristics rather than full Banister-style performance modeling

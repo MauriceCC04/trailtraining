@@ -5,8 +5,9 @@ import contextlib
 import logging
 import os
 import re
+from collections.abc import Callable
 from datetime import date
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from openai import OpenAI
 
@@ -163,7 +164,18 @@ def race_context_section(primary_goal: str) -> list[str]:
     ]
 
 
+_client_factory: Optional[Callable[[], Any]] = None
+
+
+def use_client_factory(factory: Optional[Callable[[], Any]]) -> None:
+    """Replace the AI client for this process (the hosted app adds a spending limit)."""
+    global _client_factory
+    _client_factory = factory
+
+
 def make_openrouter_client() -> OpenAI:
+    if _client_factory is not None:
+        return cast(OpenAI, _client_factory())
     api_key = (
         os.getenv("OPENROUTER_API_KEY") or os.getenv("TRAILTRAINING_OPENROUTER_API_KEY") or ""
     ).strip()
@@ -465,4 +477,5 @@ __all__ = [
     "recompute_planned_hours",
     "recompute_weekly_totals",
     "training_plan_to_text",
+    "use_client_factory",
 ]

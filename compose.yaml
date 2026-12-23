@@ -1,0 +1,30 @@
+# Run the hosted app on your own computer: see "Hosted web app" in the README.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: trail
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: trail
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "trail"]
+      interval: 2s
+      retries: 30
+
+  web:
+    build: .
+    env_file: deploy/.env
+    environment:
+      DATABASE_URL: postgresql://trail:local-only@db:5432/trail
+      PUBLIC_URL: http://localhost:8000
+    ports: ["127.0.0.1:8000:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  db:

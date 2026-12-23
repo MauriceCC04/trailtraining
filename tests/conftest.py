@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+import importlib.util
+
 import pytest
+
+# The hosted app is an optional extra: pip install -e ".[web]"
+if not all(importlib.util.find_spec(m) for m in ("fastapi", "psycopg")):
+    collect_ignore = ["hosted"]
 
 
 @pytest.fixture(autouse=True)

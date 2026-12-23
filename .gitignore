@@ -42,3 +42,7 @@ profiles/me.env
 profiles/mom.env
 *.diff
 my info.txt
+
+# Hosted app
+deploy/.env
+deploy/gcp/config.sh
