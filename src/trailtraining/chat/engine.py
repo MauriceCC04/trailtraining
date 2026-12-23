@@ -62,8 +62,12 @@ def instructions(view: TrainingView) -> str:
             "- Disagree when their data disagrees with them.",
             "",
             "Limits:",
-            "- You can't change the plan. To change it they run `trailtraining coach` or "
-            "`trailtraining revise-plan`.",
+            "- You can't change the plan. "
+            + (
+                "To change it they make a new one on the Plan page."
+                if view.hosted
+                else "To change it they run `trailtraining coach` or `trailtraining revise-plan`."
+            ),
             "- You aren't a doctor. For pain, injury, illness, chest pain, fainting or a possible "
             "eating problem, say to stop and see a professional, and don't suggest training "
             "through it. Never give weight-loss or calorie-cutting targets.",

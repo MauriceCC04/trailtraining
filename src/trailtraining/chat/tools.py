@@ -14,6 +14,7 @@ from trailtraining.util.dates import _as_date
 
 MAX_ROWS = 50
 MAX_RESULT_CHARS = 24_000
+NO_GOAL_CLI = '`trailtraining goal set "..."` saves one.'
 
 
 class ToolInputError(ValueError):
@@ -302,12 +303,17 @@ def _plan_rows(view: TrainingView) -> list[dict[str, Any]]:
     return rows
 
 
+def _no_plan(view: TrainingView) -> str:
+    how = "The Plan page makes one." if view.hosted else "`trailtraining coach` makes one."
+    return f"There is no saved plan. {how}"
+
+
 def current_plan(view: TrainingView, args: dict[str, Any]) -> dict[str, Any]:
     from trailtraining.analysis.adherence import compare_day
 
     rows = _plan_rows(view)
     if not rows:
-        return {"unavailable": "There is no saved plan. `trailtraining coach` makes one."}
+        return {"unavailable": _no_plan(view)}
     first = _date(args, "start", _as_date(rows[0]["date"]) or view.today)
     last = _date(args, "end", _as_date(rows[-1]["date"]) or view.today)
     out = []
@@ -327,7 +333,7 @@ def plan_compared_with_history(view: TrainingView, _args: dict[str, Any]) -> dic
 
     rows = _plan_rows(view)
     if not rows:
-        return {"unavailable": "There is no saved plan. `trailtraining coach` makes one."}
+        return {"unavailable": _no_plan(view)}
     if missing := _need_activities(view):
         return missing
     weeks = []
@@ -364,7 +370,8 @@ def goals(view: TrainingView, _args: dict[str, Any]) -> dict[str, Any]:
 
     found = active_goals(view.today).goals
     if not found:
-        return {"unavailable": 'No goal is set. `trailtraining goal set "..."` saves one.'}
+        how = "It can be added on the Plan page." if view.hosted else NO_GOAL_CLI
+        return {"unavailable": f"No goal is set. {how}"}
     return {"goals": ["\n".join(describe_goal(g, today=view.today)) for g in found]}
 
 

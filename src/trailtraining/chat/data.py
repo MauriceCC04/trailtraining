@@ -28,6 +28,7 @@ class TrainingView:
     combined: list[dict[str, Any]] = field(default_factory=list)
     plan: Optional[dict[str, Any]] = None
     from_strava: int = 0
+    hosted: bool = False  # the web app has pages where the CLI has commands
 
     @property
     def activities(self) -> list[dict[str, Any]]:
@@ -50,7 +51,9 @@ class TrainingView:
         return ""
 
 
-def load_view(processing_dir: Path, prompting_dir: Path, *, today: date) -> TrainingView:
+def load_view(
+    processing_dir: Path, prompting_dir: Path, *, today: date, hosted: bool = False
+) -> TrainingView:
     from trailtraining.analysis.adherence import load_latest_plan
     from trailtraining.analysis.labels import annotate_labels
     from trailtraining.data.combine import (
@@ -74,4 +77,5 @@ def load_view(processing_dir: Path, prompting_dir: Path, *, today: date) -> Trai
         combined=combined,
         plan=load_latest_plan(prompting_dir),
         from_strava=from_strava,
+        hosted=hosted,
     )

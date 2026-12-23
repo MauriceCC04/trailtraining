@@ -1,19 +1,128 @@
-"""The chat window. One self-contained page: no libraries, no outside requests."""
+"""The chat window. One self-contained page: no libraries, no outside requests.
 
-PAGE = r"""<!doctype html>
+The hosted app reuses PALETTE and DRAWING_JS, so both look and render answers the same.
+"""
+
+PALETTE = r""":root{color-scheme:light dark;
+  --paper:#f4f7f5;--panel:#e6eeea;--line:#c9d6cf;--ink:#15251e;--muted:#52675d;
+  --forest:#1e6b4b;--route:#a81f68;--raised:#ffffff;--warn:#fdf0d2;--warn-ink:#5a4208}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#14261f;--panel:#1b3129;--line:#335247;--ink:#e6f0ea;--muted:#a3b9ae;
+  --forest:#74cba1;--route:#f38cc0;--raised:#203a30;--warn:#4a3b16;--warn-ink:#f7e3b0}}
+"""
+
+DRAWING_JS = r"""function el(tag, cls, text){
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+/* Answers are drawn with textContent only, so nothing in them can run as code. */
+function inline(parent, text){
+  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g;
+  let last = 0;
+  for (const m of text.matchAll(re)){
+    parent.append(text.slice(last, m.index));
+    const t = m[0];
+    if (t[0] === "`") parent.append(el("code", "", t.slice(1, -1)));
+    else if (t.startsWith("**")) parent.append(el("strong", "", t.slice(2, -2)));
+    else parent.append(el("em", "", t.slice(1, -1)));
+    last = m.index + t.length;
+  }
+  parent.append(text.slice(last));
+}
+const cells = row => row.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+function markdown(target, source){
+  target.replaceChildren();
+  const lines = source.split("\n");
+  let i = 0;
+  while (i < lines.length){
+    const line = lines[i];
+    if (!line.trim()){ i++; continue; }
+    if (line.startsWith("```")){
+      const code = [];
+      for (i++; i < lines.length && !lines[i].startsWith("```"); i++) code.push(lines[i]);
+      i++;
+      const pre = el("pre"); pre.append(el("code", "", code.join("\n"))); target.append(pre);
+      continue;
+    }
+    const head = line.match(/^(#{1,6})\s+(.*)/);
+    if (head){
+      const h = el(head[1].length < 3 ? "h2" : "h3"); inline(h, head[2]); target.append(h); i++; continue;
+    }
+    if (line.includes("|") && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || "")){
+      const wrap = el("div", "tablewrap"), table = el("table"), hr = el("tr");
+      for (const c of cells(line)){ const th = el("th"); inline(th, c); hr.append(th); }
+      table.append(hr);
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++){
+        const tr = el("tr");
+        for (const c of cells(lines[i])){ const td = el("td"); inline(td, c); tr.append(td); }
+        table.append(tr);
+      }
+      wrap.append(table); target.append(wrap); continue;
+    }
+    const item = /^\s*([-*•]|\d+[.)])\s+(.*)/;
+    if (item.test(line)){
+      const list = el(/^\s*\d/.test(line) ? "ol" : "ul");
+      while (i < lines.length && lines[i].trim()){
+        const m = lines[i].match(item);
+        if (m){ const li = el("li"); inline(li, m[2]); list.append(li); }
+        else if (list.lastChild) { list.lastChild.append(" "); inline(list.lastChild, lines[i].trim()); }
+        i++;
+      }
+      target.append(list); continue;
+    }
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```)/.test(lines[i]) && !(para.length && item.test(lines[i]))
+           && !(para.length && lines[i].includes("|") && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || ""))) para.push(lines[i++]);
+    const p = el("p"); inline(p, para.join(" ")); target.append(p);
+  }
+}
+
+function drawRidge(weeks){
+  const svg = $("ridge");
+  const show = weeks.length >= 4;
+  svg.style.display = show ? "" : "none";
+  $("ridgenote").hidden = !show;
+  if (!show) return;
+  const max = Math.max(...weeks.map(w => w.hours), 1), step = 1000 / (weeks.length - 1);
+  const pts = weeks.map((w, i) => [i * step, 140 - 122 * w.hours / max]);
+  const curve = (dy, squeeze) => {
+    const q = pts.map(([x, y]) => [x, 146 - (146 - y) * squeeze + dy]);
+    let d = "M" + q[0].join(",");
+    for (let i = 1; i < q.length; i++){
+      const mid = (q[i - 1][0] + q[i][0]) / 2;
+      d += ` C${mid},${q[i - 1][1]} ${mid},${q[i][1]} ${q[i].join(",")}`;
+    }
+    return d;
+  };
+  const add = (cls, d) => {
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("class", cls); p.setAttribute("d", d); svg.append(p);
+  };
+  svg.replaceChildren();
+  add("fill", curve(0, 1) + " L1000,150 L0,150 Z");
+  for (const s of [.75, .5, .25]) add("contour", curve(0, s));
+  add("top", curve(0, 1));
+  const best = weeks.reduce((a, b) => b.hours > a.hours ? b : a);
+  const note = `Your last ${weeks.length} full weeks. The highest point is ${best.hours} hours, in the week of ${best.label}.`;
+  $("ridgenote").textContent = note;
+  svg.setAttribute("aria-label", note);
+}
+
+"""
+
+PAGE = (
+    r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TrailTraining chat</title>
 <style nonce="__NONCE__">
-:root{color-scheme:light dark;
-  --paper:#f4f7f5;--panel:#e6eeea;--line:#c9d6cf;--ink:#15251e;--muted:#52675d;
-  --forest:#1e6b4b;--route:#a81f68;--raised:#ffffff;--warn:#fdf0d2;--warn-ink:#5a4208}
-@media (prefers-color-scheme:dark){:root{
-  --paper:#14261f;--panel:#1b3129;--line:#335247;--ink:#e6f0ea;--muted:#a3b9ae;
-  --forest:#74cba1;--route:#f38cc0;--raised:#203a30;--warn:#4a3b16;--warn-ink:#f7e3b0}}
-*{box-sizing:border-box}
+"""
+    + PALETTE
+    + r"""*{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
 body{display:grid;grid-template-columns:260px minmax(0,1fr);background:var(--paper);color:var(--ink);
@@ -132,12 +241,6 @@ const $ = id => document.getElementById(id);
 const key = location.hash.slice(1);
 let state = null, chatId = null, stopper = null;
 
-function el(tag, cls, text){
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined) n.textContent = text;
-  return n;
-}
 async function api(path, options = {}){
   const res = await fetch(path, {...options, headers: {"X-Key": key, "Content-Type": "application/json"}});
   if (!res.ok) throw new Error(res.status === 403
@@ -146,100 +249,9 @@ async function api(path, options = {}){
   return res;
 }
 
-/* Answers are drawn with textContent only, so nothing in them can run as code. */
-function inline(parent, text){
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g;
-  let last = 0;
-  for (const m of text.matchAll(re)){
-    parent.append(text.slice(last, m.index));
-    const t = m[0];
-    if (t[0] === "`") parent.append(el("code", "", t.slice(1, -1)));
-    else if (t.startsWith("**")) parent.append(el("strong", "", t.slice(2, -2)));
-    else parent.append(el("em", "", t.slice(1, -1)));
-    last = m.index + t.length;
-  }
-  parent.append(text.slice(last));
-}
-const cells = row => row.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
-function markdown(target, source){
-  target.replaceChildren();
-  const lines = source.split("\n");
-  let i = 0;
-  while (i < lines.length){
-    const line = lines[i];
-    if (!line.trim()){ i++; continue; }
-    if (line.startsWith("```")){
-      const code = [];
-      for (i++; i < lines.length && !lines[i].startsWith("```"); i++) code.push(lines[i]);
-      i++;
-      const pre = el("pre"); pre.append(el("code", "", code.join("\n"))); target.append(pre);
-      continue;
-    }
-    const head = line.match(/^(#{1,6})\s+(.*)/);
-    if (head){
-      const h = el(head[1].length < 3 ? "h2" : "h3"); inline(h, head[2]); target.append(h); i++; continue;
-    }
-    if (line.includes("|") && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || "")){
-      const wrap = el("div", "tablewrap"), table = el("table"), hr = el("tr");
-      for (const c of cells(line)){ const th = el("th"); inline(th, c); hr.append(th); }
-      table.append(hr);
-      for (i += 2; i < lines.length && lines[i].includes("|"); i++){
-        const tr = el("tr");
-        for (const c of cells(lines[i])){ const td = el("td"); inline(td, c); tr.append(td); }
-        table.append(tr);
-      }
-      wrap.append(table); target.append(wrap); continue;
-    }
-    const item = /^\s*([-*•]|\d+[.)])\s+(.*)/;
-    if (item.test(line)){
-      const list = el(/^\s*\d/.test(line) ? "ol" : "ul");
-      while (i < lines.length && lines[i].trim()){
-        const m = lines[i].match(item);
-        if (m){ const li = el("li"); inline(li, m[2]); list.append(li); }
-        else if (list.lastChild) { list.lastChild.append(" "); inline(list.lastChild, lines[i].trim()); }
-        i++;
-      }
-      target.append(list); continue;
-    }
-    const para = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```)/.test(lines[i]) && !(para.length && item.test(lines[i]))
-           && !(para.length && lines[i].includes("|") && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || ""))) para.push(lines[i++]);
-    const p = el("p"); inline(p, para.join(" ")); target.append(p);
-  }
-}
-
-function drawRidge(weeks){
-  const svg = $("ridge");
-  const show = weeks.length >= 4;
-  svg.style.display = show ? "" : "none";
-  $("ridgenote").hidden = !show;
-  if (!show) return;
-  const max = Math.max(...weeks.map(w => w.hours), 1), step = 1000 / (weeks.length - 1);
-  const pts = weeks.map((w, i) => [i * step, 140 - 122 * w.hours / max]);
-  const curve = (dy, squeeze) => {
-    const q = pts.map(([x, y]) => [x, 146 - (146 - y) * squeeze + dy]);
-    let d = "M" + q[0].join(",");
-    for (let i = 1; i < q.length; i++){
-      const mid = (q[i - 1][0] + q[i][0]) / 2;
-      d += ` C${mid},${q[i - 1][1]} ${mid},${q[i][1]} ${q[i].join(",")}`;
-    }
-    return d;
-  };
-  const add = (cls, d) => {
-    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    p.setAttribute("class", cls); p.setAttribute("d", d); svg.append(p);
-  };
-  svg.replaceChildren();
-  add("fill", curve(0, 1) + " L1000,150 L0,150 Z");
-  for (const s of [.75, .5, .25]) add("contour", curve(0, s));
-  add("top", curve(0, 1));
-  const best = weeks.reduce((a, b) => b.hours > a.hours ? b : a);
-  const note = `Your last ${weeks.length} full weeks. The highest point is ${best.hours} hours, in the week of ${best.label}.`;
-  $("ridgenote").textContent = note;
-  svg.setAttribute("aria-label", note);
-}
-
-function drawChats(){
+"""
+    + DRAWING_JS
+    + r"""function drawChats(){
   $("chats").replaceChildren(...state.chats.map(c => {
     const li = el("li", c.id === chatId ? "on" : "");
     const open = el("button", "open", c.title), del = el("button", "del", "Delete");
@@ -375,3 +387,4 @@ document.addEventListener("click", e => { if (!$("side").contains(e.target) && e
 </body>
 </html>
 """
+)
